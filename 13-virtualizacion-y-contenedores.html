@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Virtualización y contenedores · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="virtualizacion-y-contenedores">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 13 DE 14</span><h1>Virtualización y contenedores por dentro</h1><p class="lede">Cuando alquilas un servidor en la nube casi nunca recibes una máquina física: recibes una máquina virtual o un contenedor. Los dos te dan «tu propia máquina», pero por caminos opuestos. Una máquina virtual engaña a un sistema operativo entero haciéndole creer que tiene el hardware para él solo. Un contenedor no engaña a nadie: es un proceso común al que el núcleo le recorta lo que puede ver y lo que puede gastar. Este capítulo abre los dos por dentro.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Virtualizar es engañar a un sistema operativo entero</h2><div class="prose"><p>Un sistema operativo supone que es el dueño del computador: ejecuta instrucciones privilegiadas, maneja la tabla de páginas, atiende las interrupciones y escribe en los registros de los dispositivos. ¿Qué pasa si quieres correr <b>dos</b> sistemas operativos en la misma máquina? Los dos creerían ser el dueño y se pisarían. La <b>virtualización</b> (<i>virtualization</i>) resuelve esto con un programa privilegiado, el <b>hipervisor</b> (<i>hypervisor</i> o <i>virtual machine monitor</i>, VMM), que reparte el hardware y presenta a cada sistema una <b>máquina virtual</b> (<i>virtual machine</i>, VM): un hardware simulado, completo y privado.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un edificio de departamentos de lujo. Cada inquilino vive como si el edificio fuera suyo: tiene su cocina, su baño, su llave y su propia instalación. Detrás, un administrador reparte el agua y la electricidad, reserva los pisos y evita que un inquilino entre al departamento de otro. Cada inquilino puede incluso reformar su departamento a su gusto (poner su propio sistema operativo). Un contenedor, en cambio, es más parecido a un cuarto en una casa compartida: la cocina y el baño son los mismos para todos, pero cada uno tiene su llave, su cajón y un cartel que dice cuánta luz puede gastar.</p></div><div class="prose"><p>La idea es antigua: IBM la usó en los años sesenta con el sistema CP/CMS, en mainframes, para que cada usuario tuviera «su propia máquina». Volvió con fuerza a finales de los noventa y hoy sostiene la nube pública.</p></div><figure class="fig fig-capas" id="13-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:740px" role="img" aria-label="Dos pilas de capas lado a lado. A la izquierda, una máquina virtual: hardware, hipervisor, y encima dos máquinas virtuales, cada una con su propio núcleo invitado, sus bibliotecas y su aplicación. A la derecha, contenedores: hardware, un único núcleo del anfitrión compartido y encima dos contenedores que solo traen bibliotecas y aplicación, aislados con namespaces y cgroups. Cada llamada al sistema de una máquina virtual la atiende su núcleo invitado; la de un contenedor la atiende el núcleo del anfitrión." xmlns="http://www.w3.org/2000/svg">
+
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UNA MÁQUINA VIRTUAL VIRTUALIZA EL HARDWARE; UN CONTENEDOR, LA VISTA DEL NÚCLEO</text>
+<text x="220" y="52" class="t t-b" text-anchor="middle">Máquina virtual</text>
+<rect x="20" y="390" width="400" height="40" rx="6" class="c-fis"/>
+<text x="220.0" y="407.0" class="t t-s t-b" text-anchor="middle">Hardware</text>
+<text x="220.0" y="422.0" class="t t-xs t-m" text-anchor="middle">procesador, memoria, disco, red</text>
+<rect x="20" y="336" width="400" height="44" rx="6" class="c-tra"/>
+<text x="220.0" y="355.0" class="t t-s t-b" text-anchor="middle">Hipervisor (KVM, Hyper-V, Xen)</text>
+<text x="220.0" y="370.0" class="t t-xs t-m" text-anchor="middle">reparte CPU y memoria entre máquinas virtuales</text>
+<rect x="20" y="250" width="196" height="76" rx="6" class="c-red"/>
+<text x="118.0" y="285.0" class="t t-s t-b" text-anchor="middle">Núcleo invitado</text>
+<text x="118.0" y="300.0" class="t t-xs t-m" text-anchor="middle">Linux o Windows completo, (1)</text>
+<rect x="224" y="250" width="196" height="76" rx="6" class="c-red"/>
+<text x="322.0" y="285.0" class="t t-s t-b" text-anchor="middle">Núcleo invitado</text>
+<text x="322.0" y="300.0" class="t t-xs t-m" text-anchor="middle">Linux o Windows completo, (2)</text>
+<rect x="20" y="200" width="196" height="40" rx="6" class="c-enl"/>
+<text x="118.0" y="224.0" class="t t-s t-b" text-anchor="middle">Bibliotecas</text>
+<rect x="20" y="150" width="196" height="40" rx="6" class="c-apl"/>
+<text x="118.0" y="174.0" class="t t-s t-b" text-anchor="middle">Aplicación</text>
+<rect x="224" y="200" width="196" height="40" rx="6" class="c-enl"/>
+<text x="322.0" y="224.0" class="t t-s t-b" text-anchor="middle">Bibliotecas</text>
+<rect x="224" y="150" width="196" height="40" rx="6" class="c-apl"/>
+<text x="322.0" y="174.0" class="t t-s t-b" text-anchor="middle">Aplicación</text>
+<text x="220" y="112" class="t t-xs t-m" text-anchor="middle">cada máquina trae su propio núcleo</text>
+<text x="680" y="52" class="t t-b" text-anchor="middle">Contenedores</text>
+<rect x="480" y="390" width="400" height="40" rx="6" class="c-fis"/>
+<text x="680.0" y="407.0" class="t t-s t-b" text-anchor="middle">Hardware</text>
+<text x="680.0" y="422.0" class="t t-xs t-m" text-anchor="middle">procesador, memoria, disco, red</text>
+<rect x="480" y="316" width="400" height="64" rx="6" class="c-red"/>
+<text x="680.0" y="345.0" class="t t-s t-b" text-anchor="middle">Núcleo del anfitrión (uno solo)</text>
+<text x="680.0" y="360.0" class="t t-xs t-m" text-anchor="middle">namespaces, cgroups, sistema de archivos por capas</text>
+<rect x="480" y="140" width="196" height="166" rx="6" class="caja"/>
+<text x="578" y="158" class="t t-s t-b" text-anchor="middle">Contenedor 1</text>
+<rect x="490" y="200" width="176" height="40" rx="6" class="c-enl"/>
+<text x="578.0" y="224.0" class="t t-s t-b" text-anchor="middle">Bibliotecas</text>
+<rect x="490" y="250" width="176" height="40" rx="6" class="c-apl"/>
+<text x="578.0" y="274.0" class="t t-s t-b" text-anchor="middle">Proceso</text>
+<rect x="684" y="140" width="196" height="166" rx="6" class="caja"/>
+<text x="782" y="158" class="t t-s t-b" text-anchor="middle">Contenedor 2</text>
+<rect x="694" y="200" width="176" height="40" rx="6" class="c-enl"/>
+<text x="782.0" y="224.0" class="t t-s t-b" text-anchor="middle">Bibliotecas</text>
+<rect x="694" y="250" width="176" height="40" rx="6" class="c-apl"/>
+<text x="782.0" y="274.0" class="t t-s t-b" text-anchor="middle">Proceso</text>
+<text x="680" y="112" class="t t-xs t-m" text-anchor="middle">todos los contenedores comparten el núcleo</text>
+<rect x="20" y="442" width="860" height="22" rx="6" class="caja"/>
+<text x="450" y="457" class="t t-xs" text-anchor="middle">Un `getpid` dentro de un contenedor lo atiende el núcleo del anfitrión; dentro de una máquina virtual, el núcleo invitado.</text>
+</svg></div><figcaption><b>Una máquina virtual virtualiza el hardware; un contenedor, la vista del núcleo.</b> A la izquierda, sobre el hardware hay un hipervisor y, encima, dos máquinas virtuales con su propio núcleo invitado cada una. A la derecha, sobre el hardware hay un solo núcleo, el del anfitrión, que sostiene dos contenedores con sus bibliotecas y sus procesos. Por eso un contenedor arranca en milisegundos, y por eso una vulnerabilidad del núcleo afecta a todos.</figcaption></figure></section>
+<section><h2>Los requisitos de Popek y Goldberg y por qué x86 no los cumplía</h2><div class="prose"><p>En 1974, Gerald Popek y Robert Goldberg publicaron las condiciones formales para que una arquitectura se pueda virtualizar. Un VMM debe cumplir tres propiedades:</p><ol class="steps"><li><span><b>Equivalencia</b> (fidelidad): un programa, dentro de la VM, se comporta igual que en la máquina real, salvo por el tiempo y por los recursos disponibles.</span></li><li><span><b>Control de recursos</b> (seguridad): el VMM tiene siempre el control del hardware; el invitado no puede apropiarse de él.</span></li><li><span><b>Eficiencia</b>: la mayoría de las instrucciones del invitado corren directamente en el procesador, sin intervención del VMM.</span></li></ol><p>Su teorema: se puede construir un VMM con la técnica de <b>atrapar y emular</b> (<i>trap-and-emulate</i>) si las <b>instrucciones sensibles</b> (<i>sensitive</i>: las que leen o cambian el estado de la máquina, como el modo o la tabla de páginas) son un subconjunto de las <b>instrucciones privilegiadas</b> (las que provocan una trampa cuando se ejecutan en modo usuario). El truco funciona así: el sistema invitado corre en modo usuario real, aunque él crea estar en modo supervisor. Cada vez que intenta una instrucción sensible, el procesador hace una trampa, el hipervisor la <b>emula</b> con el estado virtual y devuelve el control. Es el mismo mecanismo de trampas del capítulo 2, usado al revés: ahora el «núcleo» es el hipervisor y el «programa de usuario» es un sistema operativo.</p><p>La familia de procesadores <b>x86</b> (el nombre viene de la terminación de sus primeros modelos: 8086, 80286, 80386; es la de casi todos los PC y servidores), en su versión original, la de los 386 a los Pentium 4, <b>no cumplía</b> la condición. Robin e Irvine contaron en 2000 diecisiete instrucciones sensibles que no eran privilegiadas, es decir, que en modo usuario <b>no hacían trampa</b>: se ejecutaban sin avisar y daban un resultado distinto. El ejemplo clásico es <code>POPF</code>, que carga las banderas desde la pila: en modo supervisor puede cambiar la bandera de interrupciones, y en modo usuario simplemente <b>ignora</b> ese cambio, sin error. El invitado cree haber desactivado las interrupciones y el hipervisor ni se entera. RISC-V, en cambio, se diseñó con la virtualización en mente: su extensión H añade un modo de hipervisor y hace que todas las instrucciones sensibles hagan trampa.</p></div></section>
+<section><h2>Traducción binaria, paravirtualización y el soporte del hardware</h2><div class="prose"><p>Con un x86 que no se dejaba atrapar, hubo tres salidas:</p><ul><li><b>Traducción binaria</b> (<i>binary translation</i>): VMware la usó desde 1999. El hipervisor lee el código del núcleo invitado antes de ejecutarlo y reescribe al vuelo las instrucciones problemáticas, cambiándolas por llamadas a su propio código. El código de usuario corre sin traducir. Funciona sin tocar el sistema invitado, pero es complicado.</li><li><b>Paravirtualización</b> (<i>paravirtualization</i>): Xen, en 2003, propuso modificar el sistema invitado para que <b>no use</b> las instrucciones problemáticas y llame, en su lugar, al hipervisor con <b>hypercalls</b>, el equivalente de las llamadas al sistema pero hacia el hipervisor. Es rápido, pero obliga a tener un invitado modificado; por eso no sirvió para Windows.</li><li><b>Soporte del hardware</b>: en 2005 y 2006 Intel (VT-x, <i>Virtualization Technology</i>) y AMD (AMD-V, <i>AMD Virtualization</i>) añadieron un modo nuevo. El procesador tiene ahora dos mundos: el <b>modo anfitrión</b> (<i>root mode</i>), donde corre el hipervisor, y el <b>modo invitado</b>, donde corre el sistema invitado <b>con todos sus privilegios, en su propio nivel supervisor</b>. Las instrucciones sensibles ya no necesitan trucos: cuando el invitado intenta algo que el hipervisor debe controlar, el hardware provoca una <b>salida de la máquina virtual</b> (<i>VM exit</i>), guarda el estado en una estructura en memoria y pasa el control al hipervisor. Cuando este termina, hace una <b>entrada</b> (<i>VM entry</i>) y el invitado continúa.</li></ul></div><figure class="fig fig-flujo" id="13-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 540" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de una escritura a disco desde una máquina virtual. Participantes: aplicación del invitado, núcleo invitado, hipervisor y núcleo del anfitrión. 1, la aplicación llama a write y el núcleo invitado la atiende sin intervención del hipervisor. 2, el núcleo invitado deja la orden en una cola virtio y toca un registro de aviso. 3, el hardware provoca una salida de la máquina virtual y pasa el control al hipervisor. 4, el hipervisor llama a write en el anfitrión. 5, cuando termina, el hipervisor inyecta una interrupción virtual. 6, entrada a la máquina virtual y el invitado continúa." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a13b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a13b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a13b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UNA ESCRITURA DESDE UNA MÁQUINA VIRTUAL: DÓNDE INTERVIENE EL HIPERVISOR</text>
+<rect x="20" y="40" width="140" height="44" rx="6" class="c-apl"/>
+<text x="90.0" y="59.0" class="t t-s t-b" text-anchor="middle">Aplicación</text>
+<text x="90.0" y="74.0" class="t t-xs t-m" text-anchor="middle">del invitado</text>
+<line x1="90" y1="84" x2="90" y2="510" class="vida"/>
+<rect x="190" y="40" width="140" height="44" rx="6" class="c-red"/>
+<text x="260.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo invitado</text>
+<text x="260.0" y="74.0" class="t t-xs t-m" text-anchor="middle">modo supervisor virtual</text>
+<line x1="260" y1="84" x2="260" y2="510" class="vida"/>
+<rect x="380" y="40" width="140" height="44" rx="6" class="c-tra"/>
+<text x="450.0" y="59.0" class="t t-s t-b" text-anchor="middle">Hipervisor</text>
+<text x="450.0" y="74.0" class="t t-xs t-m" text-anchor="middle">KVM, modo anfitrión</text>
+<line x1="450" y1="84" x2="450" y2="510" class="vida"/>
+<rect x="580" y="40" width="140" height="44" rx="6" class="c-fis"/>
+<text x="650.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo anfitrión</text>
+<text x="650.0" y="74.0" class="t t-xs t-m" text-anchor="middle">disco real</text>
+<line x1="650" y1="84" x2="650" y2="510" class="vida"/>
+<line x1="94" y1="124" x2="256" y2="124" class="ln s-apl" marker-end="url(#a13b-apl)" style="stroke-width:1.8"/>
+<text x="175.0" y="116" class="t t-s t-b k-apl" text-anchor="middle">① write(fd, …)</text>
+<text x="175.0" y="140" class="t t-xs t-mono" text-anchor="middle">sin salida: lo atiende el invitado</text>
+<rect x="180" y="170" width="160" height="40" rx="6" class="c-red"/>
+<text x="260" y="187" class="t t-xs t-b" text-anchor="middle">② deja la orden en la cola</text>
+<text x="260" y="201" class="t t-xs" text-anchor="middle">virtio y toca el registro de aviso</text>
+<line x1="264" y1="244" x2="446" y2="244" class="ln s-tra" marker-end="url(#a13b-tra)" style="stroke-width:1.8"/>
+<text x="355.0" y="236" class="t t-s t-b k-tra" text-anchor="middle">③ salida de la VM (VM exit)</text>
+<text x="355.0" y="260" class="t t-xs t-mono" text-anchor="middle">el hardware pasa el control</text>
+<line x1="454" y1="306" x2="646" y2="306" class="ln s-fis" marker-end="url(#a13b-fis)" style="stroke-width:1.8"/>
+<text x="550.0" y="298" class="t t-s t-b k-fis" text-anchor="middle">④ write en el anfitrión</text>
+<text x="550.0" y="322" class="t t-xs t-mono" text-anchor="middle">una llamada al sistema normal</text>
+<line x1="646" y1="366" x2="454" y2="366" class="ln s-fis" marker-end="url(#a13b-fis)" style="stroke-width:1.8"/>
+<text x="550.0" y="358" class="t t-s t-b k-fis" text-anchor="middle">⑤ terminó</text>
+<text x="550.0" y="382" class="t t-xs t-mono" text-anchor="middle">datos en el disco real</text>
+<line x1="446" y1="426" x2="264" y2="426" class="ln s-tra" marker-end="url(#a13b-tra)" style="stroke-width:1.8"/>
+<text x="355.0" y="418" class="t t-s t-b k-tra" text-anchor="middle">⑥ entrada a la VM (VM entry)</text>
+<text x="355.0" y="442" class="t t-xs t-mono" text-anchor="middle">interrupción virtual inyectada</text>
+<rect x="790" y="100" width="8" height="130" rx="3" class="c-red"/>
+<text x="806" y="160" class="t t-s t-b" text-anchor="start">Invitado</text>
+<text x="806" y="176" class="t t-xs t-m" text-anchor="start">sigue corriendo</text>
+<rect x="790" y="230" width="8" height="220" rx="3" class="c-tra"/>
+<text x="806" y="336" class="t t-s t-b" text-anchor="start">Hipervisor</text>
+<text x="806" y="352" class="t t-xs t-m" text-anchor="start">una salida y una entrada</text>
+<line x1="650" y1="490" x2="90" y2="490" class="ln ln-d" style="stroke-width:1.2"/>
+<text x="450" y="506" class="t t-xs t-m" text-anchor="middle">un getpid, en cambio, no sale nunca: queda dentro del invitado</text>
+</svg></div><figcaption><b>Una escritura desde una máquina virtual.</b> La aplicación del invitado llama a <code>write</code> y su núcleo la atiende sin que el hipervisor se entere. Cuando el núcleo invitado toca el registro de aviso de su disco virtual, el hardware provoca una salida de la VM. El hipervisor lee la orden, hace un <code>write</code> normal en el anfitrión, inyecta una interrupción virtual y reanuda al invitado. Solo esa parte cuesta una salida.</figcaption></figure><div class="prose"><p>Había un problema más: la <b>memoria</b>. Un invitado tiene su propia tabla de páginas, que traduce «dirección virtual del invitado» en «dirección física del invitado», y esa «física» tampoco es física: el hipervisor la traduce otra vez a la dirección física real. Al principio el hipervisor mantenía una <b>tabla de páginas sombra</b> por invitado, carísima de sincronizar. Las <b>tablas de páginas anidadas</b> (<i>nested page tables</i>; en Intel se llaman EPT, <i>extended page tables</i>, y en AMD, NPT, <i>nested page tables</i>) hacen las dos traducciones en hardware: la MMU (<i>memory management unit</i>) recorre primero la tabla del invitado y traduce cada paso con la del hipervisor. El recorrido es más largo (por eso la TLB (<i>translation lookaside buffer</i>, la caché de traducciones) importa más en máquinas virtuales), pero el invitado cambia su tabla sin salir.</p><p>Un detalle que explica por qué casi no se nota: los dispositivos. Emular un disco o una tarjeta de red real, registro por registro, provoca muchísimas salidas. La solución es la <b>paravirtualización de dispositivos</b>: el invitado lleva un controlador <b>virtio</b> (<i>virtual I/O</i>, entrada y salida virtual: un estándar de controladores para máquinas virtuales), que habla con el hipervisor mediante colas compartidas en memoria y avisa una sola vez por lote. Es la misma idea de anillos de las tarjetas NVMe y de <code>io_uring</code> del capítulo 12.</p></div><div class="lab" id="13-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Pila de capas: compara una máquina virtual y un contenedor y mira qué capa ve cada llamada al sistema</h3></div><p class="hint">Elige un aislamiento (contenedor, máquina virtual o contenedor dentro de una microVM) y una operación del programa. Mira qué capas atraviesa la petición, cuántos núcleos la atienden y cuántas veces hay que salir hacia el hipervisor. Cambia de <code>getpid</code> a <code>write</code> y compara: ¿en qué caso el contenedor y la máquina virtual cuestan lo mismo?</p><style>
+[id="13-lab-1"] .so13a-pila{display:grid;gap:6px}
+[id="13-lab-1"] .so13a-cap{display:grid;grid-template-columns:minmax(110px,170px) 1fr minmax(120px,auto);gap:10px;align-items:center;padding:8px 10px;border-radius:8px;border:1.5px solid var(--line);background:var(--card);font:500 .86rem var(--f-display);transition:background .2s,border-color .2s}
+[id="13-lab-1"] .so13a-cap b{font-weight:700}
+[id="13-lab-1"] .so13a-cap small{font:500 .78rem var(--f-mono);color:var(--muted)}
+[id="13-lab-1"] .so13a-cap.on{background:var(--c-red-s);border-color:var(--c-red)}
+[id="13-lab-1"] .so13a-cap.sal{background:var(--c-tra-s);border-color:var(--c-tra)}
+[id="13-lab-1"] .so13a-cap.hw{background:var(--c-fis-s);border-color:var(--c-fis)}
+[id="13-lab-1"] .so13a-cap.apl{background:var(--c-apl-s);border-color:var(--c-apl)}
+[id="13-lab-1"] .so13a-cap.off{opacity:.45}
+[id="13-lab-1"] .so13a-cuenta{display:flex;flex-wrap:wrap;gap:14px;font:500 .9rem var(--f-mono)}
+[id="13-lab-1"] .so13a-cuenta span{padding:4px 10px;border-radius:6px;background:var(--paper)}
+@media (max-width:560px){[id="13-lab-1"] .so13a-cap{grid-template-columns:1fr}}
+@media (prefers-reduced-motion: reduce){[id="13-lab-1"] .so13a-cap{transition:none}}
+</style>
+<div class="btns" role="group" aria-label="Aislamiento">
+  <button type="button" data-m="ct">Contenedor</button>
+  <button type="button" data-m="vm">Máquina virtual</button>
+  <button type="button" data-m="mv">Contenedor dentro de una microVM</button>
+</div>
+<div class="so13a-fila" style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end">
+  <label style="display:grid;gap:3px;font:500 .86rem var(--f-display)">Lo que hace el programa<select id="so13a-op">
+    <option value="pid">getpid(): pedir su propio número</option>
+    <option value="wr">write(): escribir en un archivo del disco</option>
+    <option value="net">send(): enviar un paquete por la red</option>
+    <option value="hlt">Ejecutar una instrucción privilegiada (apagar)</option>
+  </select></label>
+</div>
+<div class="so13a-pila" id="so13a-pila" aria-hidden="true"></div>
+<div class="so13a-cuenta" id="so13a-cuenta" aria-hidden="true"></div>
+<div class="readout texto" id="so13a-out" aria-live="polite"></div>
+<p class="hint">Con soporte de hardware (VT-x, AMD-V), una llamada al sistema normal no sale de la máquina virtual: la atiende el núcleo invitado. Solo salen (<i>VM exit</i>) las operaciones que tocan un dispositivo o una instrucción que el hipervisor debe controlar. Se cuentan los núcleos que atienden la petición y las salidas hacia el hipervisor; no se mide tiempo.</p></div></section>
+<section><h2>Hipervisores tipo 1 y tipo 2: KVM, Hyper-V, Xen, VMware</h2><div class="prose"><p>La clasificación clásica separa dos tipos:</p><ul><li><b>Tipo 1</b> (<i>bare-metal</i>, «sobre el metal»): el hipervisor es lo primero que arranca y corre directamente sobre el hardware. Ejemplos: <b>Xen</b>, <b>VMware ESXi</b>, <b>Hyper-V</b>. Es lo habitual en centros de datos.</li><li><b>Tipo 2</b> (<i>hosted</i>, «alojado»): el hipervisor es un programa más dentro de un sistema operativo común. Ejemplos: <b>VirtualBox</b>, <b>VMware Workstation</b> y <b>Parallels</b>. Es lo habitual en un portátil.</li></ul><p>La frontera es borrosa. <b>KVM</b> (<i>Kernel-based Virtual Machine</i>) es un módulo del núcleo de Linux, incluido desde 2007, que convierte a Linux en un hipervisor: cada máquina virtual es un proceso de Linux (normalmente de QEMU, <i>Quick Emulator</i>, el programa que emula el resto de la máquina: disco, red y pantalla) y cada procesador virtual, un hilo de ese proceso, que el planificador de Linux reparte como cualquier otro. Se llama a KVM «tipo 1 y tipo 2 a la vez». <b>Hyper-V</b> tiene un detalle curioso: al activarlo, el propio Windows pasa a ser una máquina virtual privilegiada (la partición raíz) que corre <b>sobre</b> el hipervisor. Por eso <code>systeminfo</code> en un Windows con Hyper-V o WSL 2 (<i>Windows Subsystem for Linux</i>) activado dice «Se ha detectado un hipervisor».</p><p>Aprovechar a un hipervisor así tiene una consecuencia práctica: casi toda la nube pública, desde las instancias de las grandes plataformas hasta las funciones sin servidor, corre sobre KVM, Xen o Hyper-V.</p></div></section>
+<section><h2>Contenedores: un proceso con namespaces, cgroups y un sistema de archivos por capas</h2><div class="prose"><p>Una máquina virtual cuesta: un núcleo completo por máquina, minutos o segundos para arrancar, cientos de MiB de memoria. Muchas veces no hace falta tanto, porque lo que se quiere es <b>aislar a unos programas de otros</b>, no correr sistemas distintos. Un <b>contenedor</b> (<i>container</i>) lo logra con tres piezas que ya existen en el núcleo:</p><ol class="steps"><li><span>Los <b>namespaces</b> (<i>espacios de nombres</i>) limitan <b>lo que el proceso ve</b>. Cada tipo recorta un recurso global y le da al proceso su propia copia: los números de proceso (PID, <i>process identifier</i>), las interfaces de red (NET), los montajes de archivos (MNT), los usuarios (USER), el nombre de la máquina (UTS, por <i>UNIX Time-sharing System</i>), la memoria compartida y las colas de mensajes (IPC, <i>inter-process communication</i>). Un contenedor es un proceso al que se le activaron varios.</span></li><li><span>Los <b>cgroups</b> (<i>control groups</i>) limitan <b>lo que el proceso puede gastar</b>: memoria, tiempo de CPU (<i>central processing unit</i>), ancho de banda de disco, número de procesos. Es el mecanismo con el que el núcleo evita que un contenedor deje sin recursos a los demás.</span></li><li><span>Un <b>sistema de archivos por capas</b> da a cada contenedor su raíz de archivos a partir de una <b>imagen</b>, que se comparte entre contenedores.</span></li></ol><p>La historia es una acumulación: <code>chroot</code> (1979) cambiaba la raíz de un proceso; las <i>jails</i> de FreeBSD (2000) y las <i>zones</i> de Solaris (2004) hicieron aislamiento de verdad; Linux fue sumando <i>namespaces</i> desde 2002 (montajes) hasta 2013 (usuarios) y <i>cgroups</i> desde 2007; LXC (<i>Linux Containers</i>) los combinó en 2008; y <b>Docker</b> (2013) los empaquetó con imágenes y herramientas fáciles. Cómo se usa Docker y cómo se organiza una flota con Kubernetes está en <a href="https://aaramirez.github.io/devops/temario.html" target="_blank" rel="noopener">DevOps</a>.</p></div><figure class="fig fig-esquema" id="13-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:740px" role="img" aria-label="El namespace de PID en el sistema de juguete. A la izquierda, la vista del anfitrión: init con PID 1, consola con PID 2 y lista con PID 4, hijo de consola. A la derecha, la vista del proceso dentro del contenedor: lista es el PID 1 y no ve a los demás. Una línea punteada une el PID 4 del anfitrión con el PID 1 del contenedor. Abajo, la tabla de namespaces de Linux: PID, red, montajes, usuarios, nombre de máquina, IPC y cgroup, cada uno con lo que aísla." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a13c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a13c-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL NAMESPACE DE PID: EL MISMO PROCESO CON DOS NÚMEROS</text>
+<rect x="20" y="40" width="400" height="190" rx="6" class="caja"/>
+<text x="34" y="62" class="t t-b" text-anchor="start">Visto desde el anfitrión</text>
+<rect x="60" y="78" width="150" height="40" rx="6" class="c-fis"/>
+<text x="135.0" y="102.0" class="t t-s t-b" text-anchor="middle">PID 1  init</text>
+<rect x="60" y="138" width="150" height="40" rx="6" class="c-apl"/>
+<text x="135.0" y="162.0" class="t t-s t-b" text-anchor="middle">PID 2  consola</text>
+<rect x="250" y="178" width="150" height="40" rx="6" class="c-enl"/>
+<text x="325.0" y="195.0" class="t t-s t-b" text-anchor="middle">PID 4  lista</text>
+<text x="325.0" y="210.0" class="t t-xs t-m" text-anchor="middle">el contenedor</text>
+<line x1="135" y1="118" x2="135" y2="136" class="ln" marker-end="url(#a13c-muted)" style="stroke-width:1.4"/>
+<line x1="200" y1="178" x2="250" y2="198" class="ln" marker-end="url(#a13c-muted)" style="stroke-width:1.4"/>
+<rect x="480" y="40" width="400" height="190" rx="6" class="caja"/>
+<text x="494" y="62" class="t t-b" text-anchor="start">Visto desde dentro del contenedor</text>
+<rect x="520" y="130" width="150" height="50" rx="6" class="c-enl"/>
+<text x="595.0" y="152.0" class="t t-s t-b" text-anchor="middle">PID 1  lista</text>
+<text x="595.0" y="167.0" class="t t-xs t-m" text-anchor="middle">getpid() devuelve 1</text>
+<text x="760" y="150" class="t t-xs t-m" text-anchor="middle">los PID 1, 2 y 4 del</text>
+<text x="760" y="164" class="t t-xs t-m" text-anchor="middle">anfitrión no existen aquí</text>
+<line x1="402" y1="198" x2="518" y2="156" class="ln ln-d s-enl" marker-end="url(#a13c-enl)" style="stroke-width:1.8"/>
+<text x="460" y="208" class="t t-xs t-m" text-anchor="middle">mismo proceso</text>
+<text x="20" y="262" class="t t-b" text-anchor="start">Los namespaces de Linux</text>
+<rect x="20" y="274" width="90" height="26" rx="4" class="c-red"/>
+<text x="65" y="291" class="t t-s t-b t-mono" text-anchor="middle">PID</text>
+<rect x="114" y="274" width="746" height="26" rx="4" class="caja"/>
+<text x="124" y="291" class="t t-s t-b" text-anchor="start">números de proceso</text>
+<text x="380" y="291" class="t t-s" text-anchor="start">kill y wait solo alcanzan a los del contenedor</text>
+<rect x="20" y="306" width="90" height="26" rx="4" class="c-red"/>
+<text x="65" y="323" class="t t-s t-b t-mono" text-anchor="middle">NET</text>
+<rect x="114" y="306" width="746" height="26" rx="4" class="caja"/>
+<text x="124" y="323" class="t t-s t-b" text-anchor="start">interfaces, tablas de rutas, puertos</text>
+<text x="380" y="323" class="t t-s" text-anchor="start">cada contenedor puede usar el puerto 80</text>
+<rect x="20" y="338" width="90" height="26" rx="4" class="c-red"/>
+<text x="65" y="355" class="t t-s t-b t-mono" text-anchor="middle">MNT</text>
+<rect x="114" y="338" width="746" height="26" rx="4" class="caja"/>
+<text x="124" y="355" class="t t-s t-b" text-anchor="start">árbol de montajes</text>
+<text x="380" y="355" class="t t-s" text-anchor="start">el contenedor ve su propia raíz de archivos</text>
+<rect x="20" y="370" width="90" height="26" rx="4" class="c-red"/>
+<text x="65" y="387" class="t t-s t-b t-mono" text-anchor="middle">USER</text>
+<rect x="114" y="370" width="746" height="26" rx="4" class="caja"/>
+<text x="124" y="387" class="t t-s t-b" text-anchor="start">uid y gid</text>
+<text x="380" y="387" class="t t-s" text-anchor="start">root dentro puede ser un usuario sin privilegios fuera</text>
+<rect x="20" y="402" width="90" height="26" rx="4" class="c-red"/>
+<text x="65" y="419" class="t t-s t-b t-mono" text-anchor="middle">UTS</text>
+<rect x="114" y="402" width="746" height="26" rx="4" class="caja"/>
+<text x="124" y="419" class="t t-s t-b" text-anchor="start">nombre de la máquina</text>
+<text x="380" y="419" class="t t-s" text-anchor="start">hostname propio</text>
+<rect x="20" y="434" width="90" height="26" rx="4" class="c-red"/>
+<text x="65" y="451" class="t t-s t-b t-mono" text-anchor="middle">IPC</text>
+<rect x="114" y="434" width="746" height="26" rx="4" class="caja"/>
+<text x="124" y="451" class="t t-s t-b" text-anchor="start">memoria compartida y colas</text>
+<text x="380" y="451" class="t t-s" text-anchor="start">no se comparte con otros contenedores</text>
+<rect x="20" y="466" width="90" height="26" rx="4" class="c-red"/>
+<text x="65" y="483" class="t t-s t-b t-mono" text-anchor="middle">CGROUP</text>
+<rect x="114" y="466" width="746" height="26" rx="4" class="caja"/>
+<text x="124" y="483" class="t t-s t-b" text-anchor="start">la vista de los cgroups</text>
+<text x="380" y="483" class="t t-s" text-anchor="start">ve su cgroup como la raíz</text>
+</svg></div><figcaption><b>El namespace de PID.</b> El mismo proceso tiene dos números: el PID 4 en el anfitrión y el PID 1 dentro del contenedor, donde cree ser el primer proceso y no ve a ningún otro. Abajo, la tabla de los <i>namespaces</i> de Linux: PID, red, montajes, usuarios, nombre de máquina, IPC y cgroup.</figcaption></figure><div class="lab" id="13-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Arma un contenedor a mano en el simulador: activa un namespace a la vez y mira qué deja de ver el proceso</h3></div><p class="hint">Activa los namespaces de PID, red, montajes y usuarios uno por uno, y mira lo que ve el proceso <code>lista</code> en cada caso. Prueba <code>kill 2</code> (el comando de Linux, como ejemplo: no es una llamada del juguete) con y sin el <i>namespace</i> de PID, y mira por qué un «root» dentro del contenedor no lo es fuera cuando se activa el de usuarios.</p><style>
+[id="13-lab-2"] .so13b-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+[id="13-lab-2"] .so13b-ns{border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);display:grid;gap:4px;transition:border-color .2s,background .2s}
+[id="13-lab-2"] .so13b-ns.on{border-color:var(--c-enl);background:var(--c-enl-s)}
+[id="13-lab-2"] .so13b-ns h4{margin:0;font:700 .86rem var(--f-display);display:flex;justify-content:space-between;gap:8px}
+[id="13-lab-2"] .so13b-ns h4 span{font:600 .72rem var(--f-mono);color:var(--muted)}
+[id="13-lab-2"] .so13b-ns pre{margin:0;font:500 .8rem/1.4 var(--f-mono);white-space:pre-wrap;color:var(--ink);background:none;border:0;padding:0}
+[id="13-lab-2"] .so13b-ns .cmd{color:var(--muted)}
+[id="13-lab-2"] .so13b-ns .bad{color:var(--warm);font-weight:600}
+[id="13-lab-2"] .so13b-chk{display:flex;flex-wrap:wrap;gap:8px 18px}
+[id="13-lab-2"] .so13b-chk label{display:flex;gap:6px;align-items:center;font:500 .9rem var(--f-display)}
+@media (prefers-reduced-motion: reduce){[id="13-lab-2"] .so13b-ns{transition:none}}
+</style>
+<div class="so13b-chk" role="group" aria-label="Namespaces que se activan">
+  <label><input type="checkbox" data-ns="pid"> PID</label>
+  <label><input type="checkbox" data-ns="net"> Red (NET)</label>
+  <label><input type="checkbox" data-ns="mnt"> Montajes (MNT)</label>
+  <label><input type="checkbox" data-ns="user"> Usuarios (USER)</label>
+</div>
+<div class="btns">
+  <button type="button" id="so13b-ninguno">Ninguno</button>
+  <button type="button" class="primary" id="so13b-todos">Los cuatro</button>
+</div>
+<div class="so13b-cols" id="so13b-cols" aria-hidden="true"></div>
+<div class="readout texto" id="so13b-out" aria-live="polite"></div>
+<p class="hint">El proceso es <code>lista</code>, que corre dentro de un contenedor. Fuera, el anfitrión lo ve como el PID 4 (init es el 1 y consola el 2) con el uid 1000. Las direcciones son de documentación (192.0.2.0/24 y 198.51.100.0/24). En el juguete solo existe el namespace de PID; los otros tres se muestran como en Linux. Tampoco existe <code>kill</code> entre sus 20 llamadas: aquí es el comando de Linux, como ejemplo.</p></div><div class="prose"><p>La <b>imagen</b> de un contenedor es un conjunto de capas de solo lectura, una encima de otra: una base mínima de distribución, las bibliotecas, la aplicación. Al arrancar el contenedor, el núcleo monta las capas con <b>OverlayFS</b> (incluido en Linux desde 2014) y agrega encima una <b>capa de escritura</b> propia. Si el proceso modifica un archivo de una capa inferior, el sistema lo copia primero a la capa de escritura (<i>copy-on-write</i>, la misma idea que hace barato a <code>fork</code> en el capítulo 10). Dos contenedores de la misma imagen comparten todas las capas de solo lectura: por eso arrancar el segundo casi no gasta disco.</p></div><figure class="fig fig-esquema" id="13-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:740px" role="img" aria-label="Sistema de archivos por capas de un contenedor con overlayfs. Abajo, capas de imagen de solo lectura: la base con la distribución mínima, las bibliotecas y la aplicación. Encima, una capa de escritura propia de cada contenedor. Arriba, la vista unida que ve el proceso. Dos contenedores comparten las mismas capas de solo lectura y cada uno tiene su capa de escritura. Escribir un archivo que está en una capa inferior lo copia primero a la capa de escritura." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a13d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a13d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN SISTEMA DE ARCHIVOS POR CAPAS: LA IMAGEN SE COMPARTE, LAS ESCRITURAS NO</text>
+<text x="230" y="54" class="t t-b" text-anchor="middle">Contenedor 1</text>
+<rect x="40" y="70" width="380" height="44" rx="6" class="c-apl"/>
+<text x="230.0" y="89.0" class="t t-s t-b" text-anchor="middle">Vista unida (lo que ve el proceso)</text>
+<text x="230.0" y="104.0" class="t t-xs t-m" text-anchor="middle">/ con los archivos de todas las capas</text>
+<rect x="40" y="134" width="380" height="44" rx="6" class="c-fis"/>
+<text x="230.0" y="153.0" class="t t-s t-b" text-anchor="middle">Capa de escritura de este contenedor</text>
+<text x="230.0" y="168.0" class="t t-xs t-m" text-anchor="middle">vacía al nacer; lo que escribe va aquí</text>
+<line x1="230" y1="178" x2="230" y2="120" class="ln s-apl" marker-end="url(#a13d-apl)" style="stroke-width:1.4"/>
+<text x="670" y="54" class="t t-b" text-anchor="middle">Contenedor 2</text>
+<rect x="480" y="70" width="380" height="44" rx="6" class="c-apl"/>
+<text x="670.0" y="89.0" class="t t-s t-b" text-anchor="middle">Vista unida (lo que ve el proceso)</text>
+<text x="670.0" y="104.0" class="t t-xs t-m" text-anchor="middle">/ con los archivos de todas las capas</text>
+<rect x="480" y="134" width="380" height="44" rx="6" class="c-fis"/>
+<text x="670.0" y="153.0" class="t t-s t-b" text-anchor="middle">Capa de escritura de este contenedor</text>
+<text x="670.0" y="168.0" class="t t-xs t-m" text-anchor="middle">vacía al nacer; lo que escribe va aquí</text>
+<line x1="670" y1="178" x2="670" y2="120" class="ln s-apl" marker-end="url(#a13d-apl)" style="stroke-width:1.4"/>
+<rect x="40" y="214" width="820" height="150" rx="6" class="caja"/>
+<text x="450" y="234" class="t t-s t-b" text-anchor="middle">Capas de la imagen, de solo lectura y compartidas por los dos contenedores</text>
+<rect x="60" y="246" width="780" height="34" rx="6" class="c-enl"/>
+<text x="450.0" y="267.0" class="t t-s t-b" text-anchor="middle">Capa 3: la aplicación</text>
+<rect x="60" y="286" width="780" height="34" rx="6" class="c-enl"/>
+<text x="450.0" y="307.0" class="t t-s t-b" text-anchor="middle">Capa 2: bibliotecas y herramientas</text>
+<rect x="60" y="326" width="780" height="30" rx="6" class="c-enl"/>
+<text x="450.0" y="345.0" class="t t-s t-b" text-anchor="middle">Capa 1: la base mínima de una distribución</text>
+<line x1="230" y1="214" x2="230" y2="184" class="ln s-enl" marker-end="url(#a13d-enl)" style="stroke-width:1.4"/>
+<line x1="670" y1="214" x2="670" y2="184" class="ln s-enl" marker-end="url(#a13d-enl)" style="stroke-width:1.4"/>
+<rect x="40" y="380" width="820" height="44" rx="6" class="caja"/>
+<text x="54" y="398" class="t t-s" text-anchor="start">Copy-on-write: modificar un archivo de una capa inferior lo copia primero a la capa de escritura (como el copy-on-write de la memoria).</text>
+<text x="54" y="414" class="t t-s" text-anchor="start">Borrar un archivo de la imagen lo tapa con una marca; el archivo sigue en la capa inferior.</text>
+</svg></div><figcaption><b>El sistema de archivos por capas de un contenedor.</b> Las capas de la imagen son de solo lectura y las comparten los dos contenedores. Cada contenedor tiene encima su capa de escritura, y lo que el proceso ve es la vista unida de todas.</figcaption></figure><div class="prose"><p>Un <i>cgroup</i> de memoria es, en el fondo, un contador. El núcleo ya lleva la cuenta de cuántos marcos usa cada proceso para la paginación bajo demanda; el <i>cgroup</i> suma los de todos sus procesos, y en la versión 2 de la interfaz el archivo <code>memory.max</code> fija el techo. Cuando un fallo de página necesitaría un marco más allá del límite, el núcleo primero intenta <b>recuperar</b> páginas del propio grupo (mandarlas al área de intercambio, si el grupo lo permite, o descartar páginas de caché de archivos) y, si no puede, lanza el <b>OOM killer</b> (<i>out-of-memory killer</i>), que mata a un proceso del grupo con <code>SIGKILL</code> (<i>signal kill</i>, la señal 9, que termina al proceso sin dejarle atraparla ni ignorarla). El proceso termina por la señal 9; el shell y las herramientas de contenedores lo informan como el estado 137, que es 128 más la señal 9. Es el motivo por el que un contenedor aparece de pronto «muerto con 137».</p></div><div class="lab" id="13-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un cgroup de memoria: baja el límite y mira cuándo el núcleo mata al proceso</h3></div><p class="hint">Baja el límite del <i>cgroup</i> de 4 a 3 marcos y mira cómo el programa muere antes. Sube las páginas que toca el programa hasta que no quepa. Activa «Permitir intercambio (4 marcos)» y mira cómo el núcleo prefiere mandar páginas al <i>swap</i> antes de matar, y cuánto dura esa ventaja. Esa casilla no es el caso del sistema de juguete: muestra qué cambiaría si el <i>cgroup</i> tuviera <code>memory.swap.max</code> mayor que 0.</p><style>
+[id="13-lab-3"] .so13c-marcos{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+[id="13-lab-3"] .so13c-m{height:54px;border-radius:6px;border:1.5px dashed var(--line);display:grid;place-items:center;font:600 .74rem var(--f-mono);color:var(--muted);text-align:center;line-height:1.15;transition:background .2s}
+[id="13-lab-3"] .so13c-m.usado{border-style:solid;border-color:var(--c-enl);background:var(--c-enl-s);color:var(--ink)}
+[id="13-lab-3"] .so13c-m.base{border-style:solid;border-color:var(--c-red);background:var(--c-red-s);color:var(--ink)}
+[id="13-lab-3"] .so13c-m.swap{border-style:solid;border-color:var(--c-fis);background:var(--c-fis-s);color:var(--ink)}
+[id="13-lab-3"] .so13c-m.fuera{opacity:.35;border-style:dotted}
+[id="13-lab-3"] .so13c-m.muerto{border-style:solid;border-color:var(--c-apl);background:var(--c-apl-s);color:var(--ink)}
+[id="13-lab-3"] .so13c-lim{font:500 .8rem var(--f-mono);color:var(--muted)}
+[id="13-lab-3"] .so13c-chk{display:flex;gap:6px;align-items:center;font:500 .88rem var(--f-display)}
+[id="13-lab-3"] .so13c-chk label{display:inline}
+@media (prefers-reduced-motion: reduce){[id="13-lab-3"] .so13c-m{transition:none}}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="so13c-lim">Límite del cgroup (<code>memory.max</code>)</label><output id="so13c-lim-o"></output><input type="range" id="so13c-lim" min="1" max="8" step="1" value="4"></div>
+  <div class="ctl"><label for="so13c-pag">Páginas de montículo que el programa toca</label><output id="so13c-pag-o"></output><input type="range" id="so13c-pag" min="0" max="8" step="1" value="4"></div>
+  <div class="so13c-chk"><input type="checkbox" id="so13c-swap"><label for="so13c-swap">Permitir intercambio (4 marcos)</label></div>
+</div>
+<div class="btns">
+  <button type="button" class="primary" id="so13c-paso">Tocar la siguiente página</button>
+  <button type="button" id="so13c-todo">Correr hasta el final</button>
+  <button type="button" id="so13c-reini">Reiniciar</button>
+</div>
+<div class="so13c-marcos" id="so13c-marcos" aria-hidden="true"></div>
+<div class="so13c-lim" id="so13c-pie" aria-hidden="true"></div>
+<div class="readout texto" id="so13c-out" aria-live="polite"></div>
+<p class="hint">Con paginación bajo demanda, el programa necesita 2 marcos de base (la página 0, con el texto y la lista, y la pila en la página 0xF) y toca una página nueva del montículo (desde 0x2000) en cada paso, así que su uso es 2 más las páginas tocadas. Un marco mide 4 KiB; el límite se cuenta en marcos. El contenedor del sistema de juguete no tiene intercambio propio (el <i>cgroup</i> cuenta memoria e intercambio juntos, como <code>memory.max</code> más <code>memory.swap.max</code> = 0), así que con la casilla apagada el núcleo mata al proceso al pasar el tope. La casilla solo sirve para comparar: con intercambio, el núcleo manda al <i>swap</i> la página más vieja en lugar de matar, hasta agotar los 4 marcos de intercambio. Un proceso muerto por SIGKILL (señal 9) se informa con el estado 137 (128 + 9).</p></div><figure class="fig fig-flujo" id="13-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 500" style="min-width:760px" role="img" aria-label="Camino de un proceso que se pasa del límite de memoria de su cgroup, con límite de 4 marcos. 1, el proceso toca una página nueva del montículo, el hardware provoca un fallo de página. 2, el núcleo pide un marco y carga la cuenta al cgroup, que ya tiene 4 de 4. 3, intenta recuperar uno: el contenedor no tiene intercambio propio y no hay nada que mover. 4, el núcleo elige al proceso y lo mata con la señal SIGKILL. 5, el proceso termina por la señal 9, que el shell informa como el estado 137, 128 más 9." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a13f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a13f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a13f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a13f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">PASARSE DEL LÍMITE: DEL FALLO DE PÁGINA AL OOM KILLER</text>
+<rect x="20" y="40" width="140" height="44" rx="6" class="c-enl"/>
+<text x="90.0" y="59.0" class="t t-s t-b" text-anchor="middle">Proceso</text>
+<text x="90.0" y="74.0" class="t t-xs t-m" text-anchor="middle">en el contenedor</text>
+<line x1="90" y1="84" x2="90" y2="470" class="vida"/>
+<rect x="220" y="40" width="140" height="44" rx="6" class="c-red"/>
+<text x="290.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="290.0" y="74.0" class="t t-xs t-m" text-anchor="middle">fallo de página</text>
+<line x1="290" y1="84" x2="290" y2="470" class="vida"/>
+<rect x="430" y="40" width="140" height="44" rx="6" class="c-fis"/>
+<text x="500.0" y="59.0" class="t t-s t-b" text-anchor="middle">cgroup</text>
+<text x="500.0" y="74.0" class="t t-xs t-m" text-anchor="middle">4 de 4 marcos</text>
+<line x1="500" y1="84" x2="500" y2="470" class="vida"/>
+<rect x="630" y="40" width="140" height="44" rx="6" class="c-apl"/>
+<text x="700.0" y="59.0" class="t t-s t-b" text-anchor="middle">OOM killer</text>
+<text x="700.0" y="74.0" class="t t-xs t-m" text-anchor="middle">elige a quién matar</text>
+<line x1="700" y1="84" x2="700" y2="470" class="vida"/>
+<line x1="94" y1="124" x2="286" y2="124" class="ln s-enl" marker-end="url(#a13f-enl)" style="stroke-width:1.8"/>
+<text x="190.0" y="116" class="t t-s t-b k-enl" text-anchor="middle">① toca la página 0x4</text>
+<text x="190.0" y="140" class="t t-xs t-mono" text-anchor="middle">fallo de página (no está en memoria)</text>
+<line x1="294" y1="184" x2="496" y2="184" class="ln s-red" marker-end="url(#a13f-red)" style="stroke-width:1.8"/>
+<text x="395.0" y="176" class="t t-s t-b k-red" text-anchor="middle">② ¿cabe un marco más?</text>
+<text x="395.0" y="200" class="t t-xs t-mono" text-anchor="middle">pide el 5.º marco: tope de 4</text>
+<line x1="496" y1="244" x2="294" y2="244" class="ln s-fis" marker-end="url(#a13f-fis)" style="stroke-width:1.8"/>
+<text x="395.0" y="236" class="t t-s t-b k-fis" text-anchor="middle">③ no: intenta recuperar</text>
+<text x="395.0" y="260" class="t t-xs t-mono" text-anchor="middle">sin swap propio: nada que mover</text>
+<line x1="294" y1="304" x2="696" y2="304" class="ln s-apl" marker-end="url(#a13f-apl)" style="stroke-width:1.8"/>
+<text x="495.0" y="296" class="t t-s t-b k-apl" text-anchor="middle">④ se pasó del límite</text>
+<text x="495.0" y="320" class="t t-xs t-mono" text-anchor="middle">elige al proceso del cgroup</text>
+<line x1="696" y1="364" x2="94" y2="364" class="ln s-apl" marker-end="url(#a13f-apl)" style="stroke-width:1.8"/>
+<text x="395.0" y="356" class="t t-s t-b k-apl" text-anchor="middle">⑤ SIGKILL (señal 9)</text>
+<text x="395.0" y="380" class="t t-xs t-mono" text-anchor="middle">no se puede atrapar ni ignorar</text>
+<text x="450" y="420" class="t t-s t-b" text-anchor="middle">el proceso termina por la señal 9; el shell informa 137 = 128 + 9</text>
+<text x="450" y="442" class="t t-xs t-m" text-anchor="middle">El resto del sistema conserva los demás marcos: el límite protegió a los otros procesos.</text>
+</svg></div><figcaption><b>Pasarse del límite.</b> El proceso toca una página nueva y provoca un fallo de página. El núcleo intenta cargar un marco al <i>cgroup</i>, que ya está en su límite, no puede recuperar nada, porque el contenedor no tiene intercambio propio, y llama al OOM killer, que envía <code>SIGKILL</code> al proceso. El proceso termina por la señal 9, que quien lo lanzó informa como el estado 137 (128 + 9).</figcaption></figure></section>
+<section><h2>Lo que comparte un contenedor con el anfitrión y por qué aísla menos que una VM</h2><div class="prose"><p>Un contenedor <b>comparte el núcleo</b> con el anfitrión y con los demás contenedores. De ahí salen sus ventajas (arranca en milisegundos, gasta casi nada de memoria extra, corre a la misma velocidad que un proceso normal) y su límite: cualquier falla en el núcleo, en una llamada al sistema o en un controlador es una puerta hacia el anfitrión y hacia los vecinos. Una máquina virtual comparte mucho menos: solo la interfaz con el hipervisor, que es pequeña (unas decenas de operaciones) frente a las más de trescientas llamadas al sistema de Linux.</p><p>Eso se ve en una lista de cosas que <b>no</b> se virtualizan en un contenedor:</p><ul><li>El <b>núcleo</b> y sus módulos: un contenedor no puede cargar otro, ni correr otro sistema operativo.</li><li>La <b>hora</b> del sistema y, en muchas configuraciones, partes de <code>/proc</code> y <code>/sys</code>.</li><li>Las <b>llamadas al sistema</b>: todas las que el contenedor no tenga prohibidas llegan al núcleo del anfitrión.</li><li>El <b>mismo usuario root</b>, si no se activa el <i>namespace</i> de usuarios: un «root» en el contenedor puede ser el root real.</li></ul><p>Por eso un contenedor se endurece con capas adicionales: <b>seccomp</b> (filtra qué llamadas al sistema puede hacer), <b>capacidades</b> (<i>capabilities</i>, de Linux, que descomponen el poder del root en piezas que se pueden quitar) y módulos de seguridad como AppArmor o SELinux. Esas capas son el tema del capítulo 14. La regla práctica: <b>se aísla bien a procesos de una misma aplicación y de una misma organización; para ejecutar código de desconocidos hace falta algo más fuerte que un contenedor común</b>.</p></div></section>
+<section><h2>Puntos intermedios: gVisor, Firecracker y las microVM</h2><div class="prose"><p>Entre «mucho aislamiento y mucho costo» (VM) y «poco aislamiento y poco costo» (contenedor) hay un abanico:</p><ul><li><b>gVisor</b> (de Google, 2018) intercepta las llamadas al sistema de un contenedor y las atiende con un núcleo escrito en un lenguaje seguro (Go) que corre <b>en modo usuario</b>, el <i>Sentry</i>. El contenedor ya no habla con el núcleo del anfitrión, sino con ese intermediario, que a su vez usa muy pocas llamadas del anfitrión. Cuesta rendimiento en llamadas pesadas, a cambio de una superficie de ataque mucho menor.</li><li><b>Firecracker</b> (de Amazon Web Services, AWS, 2018) es un hipervisor sobre KVM, escrito en Rust, que ofrece <b>microVM</b> (<i>micro virtual machines</i>): máquinas virtuales con un núcleo invitado mínimo y casi sin dispositivos emulados (un disco virtio, una red virtio y poco más). Arrancan en una fracción de segundo y pesan unos pocos MiB. Con ellas se ejecutan servicios de funciones sin servidor, donde decenas de clientes comparten un servidor y cada uno exige aislamiento de máquina virtual.</li><li><b>Kata Containers</b> corre cada contenedor (o grupo de contenedores) dentro de su propia microVM, de modo que quien lo usa ve un contenedor, pero cada uno lleva su núcleo.</li></ul><p>El modo «contenedor dentro de una microVM» del primer laboratorio es esta última opción: cuesta una salida de la VM en las operaciones de dispositivos, igual que una VM común, y a cambio ningún contenedor ve el núcleo del anfitrión.</p></div></section>
+<section><h2>El sistema de juguete gana sus contenedores (usar Docker y Kubernetes está en DevOps)</h2><div class="prose"><p>El sistema de juguete gana aquí dos mecanismos mínimos, uno por cada pata del contenedor, y una llamada al sistema, la número 19, <code>unshare</code>:</p><ol class="steps"><li><span><b>El <i>namespace</i> de PID.</b> La tabla de procesos del juguete gana una columna: el PID dentro del <i>namespace</i>. <code>unshare(NS_PID)</code> (con la bandera en <code>a0</code>) marca al proceso que la llama de modo que <b>sus hijos próximos</b> nazcan en un <i>namespace</i> nuevo. <code>getpid</code> devuelve el número dentro del <i>namespace</i>, y <code>wait</code> solo encuentra hijos del propio <i>namespace</i>. El <code>kill</code> de Linux, que no está entre las 20 llamadas del juguete y se usa aquí solo como ejemplo, tampoco vería procesos de fuera. En el recorrido de la figura, la consola (PID 2) llama a <code>unshare</code>, luego <code>fork</code> y <code>exec</code> de <code>lista</code>. En el anfitrión, el hijo es el PID 4 (el 3 ya terminó y se recogió); dentro del contenedor es el PID 1.</span></li><li><span><b>El límite de memoria, en marcos.</b> Cada contenedor tiene un contador de marcos y un tope. El tope del contenedor de la figura es de 4 marcos de 4 KiB, 16 KiB de los 64 KiB del sistema. Con paginación bajo demanda (capítulo 10), el programa de la lista necesita 2 (la página 0, con el texto y la lista, y la pila en la página 0xF), así que le sobran 2 para el montículo. El contenedor del juguete <b>no tiene intercambio propio</b>: el <i>cgroup</i> cuenta memoria e intercambio juntos (en Linux sería <code>memory.max</code> más <code>memory.swap.max</code> = 0), así que sus 4 marcos son todo lo que el proceso puede tener. Cuando el manejador de fallos de página (capítulo 10) necesita un marco y el contador está en el tope, el núcleo no hace reemplazo con el reloj dentro del grupo, porque no habría a dónde mandar la página vieja: mata al proceso. La casilla «Permitir intercambio (4 marcos)» del laboratorio del <i>cgroup</i> es solo para comparar: muestra qué pasaría si se le diera al contenedor un área de intercambio (el programa duraría más, pero cada página mandada fuera costaría un acceso a disco).</span></li></ol></div><figure class="fig fig-flujo" id="13-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 540" style="min-width:760px" role="img" aria-label="Crear un contenedor en el sistema de juguete. Participantes: consola con PID 2, núcleo, el hijo y el cgroup de memoria. 1, la consola llama a unshare, llamada número 19, con la bandera de PID, y el núcleo marca el namespace de PID para sus próximos hijos. 2, la consola llama a fork y el núcleo crea el hijo con PID 4 en el anfitrión y PID 1 dentro. 3, el núcleo crea el cgroup con un límite de 4 marcos y sin intercambio, y mete al hijo. 4, el hijo llama a exec de lista y el núcleo carga el programa en el espacio de direcciones. 5, lista suma la lista y hace exit con 25. 6, la consola recoge el resultado con wait y el cgroup se libera." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a13e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a13e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a13e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN CONTENEDOR EN EL SISTEMA DE JUGUETE: UNSHARE, FORK Y EXEC</text>
+<rect x="20" y="40" width="140" height="44" rx="6" class="c-apl"/>
+<text x="90.0" y="59.0" class="t t-s t-b" text-anchor="middle">consola</text>
+<text x="90.0" y="74.0" class="t t-xs t-m" text-anchor="middle">PID 2</text>
+<line x1="90" y1="84" x2="90" y2="510" class="vida"/>
+<rect x="220" y="40" width="140" height="44" rx="6" class="c-red"/>
+<text x="290.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="290.0" y="74.0" class="t t-xs t-m" text-anchor="middle">tabla de procesos</text>
+<line x1="290" y1="84" x2="290" y2="510" class="vida"/>
+<rect x="430" y="40" width="140" height="44" rx="6" class="c-enl"/>
+<text x="500.0" y="59.0" class="t t-s t-b" text-anchor="middle">Hijo</text>
+<text x="500.0" y="74.0" class="t t-xs t-m" text-anchor="middle">PID 4 fuera, 1 dentro</text>
+<line x1="500" y1="84" x2="500" y2="510" class="vida"/>
+<rect x="630" y="40" width="140" height="44" rx="6" class="c-fis"/>
+<text x="700.0" y="59.0" class="t t-s t-b" text-anchor="middle">cgroup</text>
+<text x="700.0" y="74.0" class="t t-xs t-m" text-anchor="middle">límite: 4 marcos</text>
+<line x1="700" y1="84" x2="700" y2="510" class="vida"/>
+<line x1="94" y1="124" x2="286" y2="124" class="ln s-apl" marker-end="url(#a13e-apl)" style="stroke-width:1.8"/>
+<text x="190.0" y="116" class="t t-s t-b k-apl" text-anchor="middle">① unshare(NS_PID)  a7 = 19</text>
+<text x="190.0" y="140" class="t t-xs t-mono" text-anchor="middle">los próximos hijos tendrán PID propio</text>
+<line x1="94" y1="184" x2="286" y2="184" class="ln s-apl" marker-end="url(#a13e-apl)" style="stroke-width:1.8"/>
+<text x="190.0" y="176" class="t t-s t-b k-apl" text-anchor="middle">② fork()  a7 = 4</text>
+<text x="190.0" y="200" class="t t-xs t-mono" text-anchor="middle">crea el proceso: PID 4 fuera, PID 1 dentro</text>
+<line x1="294" y1="244" x2="696" y2="244" class="ln s-red" marker-end="url(#a13e-red)" style="stroke-width:1.8"/>
+<text x="495.0" y="236" class="t t-s t-b k-red" text-anchor="middle">③ crea el cgroup y mete al hijo</text>
+<text x="495.0" y="260" class="t t-xs t-mono" text-anchor="middle">memory.max = 4 marcos, sin swap</text>
+<line x1="294" y1="304" x2="496" y2="304" class="ln s-enl" marker-end="url(#a13e-enl)" style="stroke-width:1.8"/>
+<text x="395.0" y="296" class="t t-s t-b k-enl" text-anchor="middle">④ exec(&quot;lista&quot;)  a7 = 5</text>
+<text x="395.0" y="320" class="t t-xs t-mono" text-anchor="middle">página 0 y pila: 2 marcos</text>
+<line x1="496" y1="364" x2="294" y2="364" class="ln s-enl" marker-end="url(#a13e-enl)" style="stroke-width:1.8"/>
+<text x="395.0" y="356" class="t t-s t-b k-enl" text-anchor="middle">⑤ exit(25)  a7 = 3</text>
+<text x="395.0" y="380" class="t t-xs t-mono" text-anchor="middle">la suma de la lista, 25</text>
+<line x1="286" y1="424" x2="94" y2="424" class="ln s-apl" marker-end="url(#a13e-apl)" style="stroke-width:1.8"/>
+<text x="190.0" y="416" class="t t-s t-b k-apl" text-anchor="middle">⑥ wait() devuelve 25</text>
+<text x="190.0" y="440" class="t t-xs t-mono" text-anchor="middle">se libera el cgroup</text>
+<rect x="790" y="100" width="8" height="130" rx="3" class="c-red"/>
+<text x="806" y="160" class="t t-s t-b" text-anchor="start">Aislar</text>
+<text x="806" y="176" class="t t-xs t-m" text-anchor="start">ve otro PID</text>
+<rect x="790" y="230" width="8" height="70" rx="3" class="c-fis"/>
+<text x="806" y="262" class="t t-s t-b" text-anchor="start">Limitar</text>
+<rect x="790" y="300" width="8" height="130" rx="3" class="c-enl"/>
+<text x="806" y="366" class="t t-s t-b" text-anchor="start">Correr</text>
+<text x="450" y="506" class="t t-xs t-m" text-anchor="middle">Sigue siendo un proceso del núcleo del anfitrión: no hay otro sistema operativo.</text>
+</svg></div><figcaption><b>Un contenedor en el sistema de juguete.</b> La consola llama a <code>unshare</code> (llamada 19) con la bandera de PID, hace <code>fork</code> y el núcleo crea el hijo con PID 4 fuera y PID 1 dentro. El núcleo le crea un <i>cgroup</i> con el tope de 4 marcos y sin intercambio, y el hijo hace <code>exec</code> de <code>lista</code>. <code>lista</code> suma su lista, hace <code>exit(25)</code> y la consola recoge el 25 con <code>wait</code>.</figcaption></figure><div class="prose"><p>Lo que el juguete <b>no</b> tiene es la capa de archivos (una sola raíz, la de su disco de 64 bloques) ni la red. Pero el concepto está completo: un contenedor es un proceso al que el núcleo le cambia lo que ve y le pone un tope a lo que gasta.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira los namespaces y el cgroup de tu propia terminal</h3></div><p>Vas a leer a qué <i>namespaces</i> y a qué <i>cgroup</i> pertenece tu terminal. En macOS y Windows, los <i>namespaces</i> son de Linux: usa una máquina virtual Linux o WSL (en PowerShell, <code>wsl</code> abre una terminal Linux si la instalaste). Son comandos de solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell, con WSL)</p><div class="cmd-l"><code>wsl ls -l /proc/self/ns</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>wsl cat /proc/self/cgroup</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><p class="cmd-nota">macOS (dentro de una máquina virtual Linux)</p><div class="cmd-l"><code>ls -l /proc/self/ns</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cat /proc/self/cgroup</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ls -l /proc/self/ns</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cat /proc/self/cgroup</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Cada línea de <code>/proc/self/ns</code> es un enlace del tipo <code>pid -&gt; 'pid:[4026531836]'</code>. Anota el número entre corchetes.</span></li><li><span>Abre una segunda terminal y repite el comando: los números son los mismos, porque las dos pertenecen a los mismos <i>namespaces</i>. Si tienes acceso a un contenedor, repítelo allí y compara.</span></li></ol><p><b>Qué observar:</b> los identificadores (<i>inodes</i>) de cada <i>namespace</i>: dentro de un contenedor cambian los de <code>pid</code>, <code>net</code>, <code>mnt</code>, <code>uts</code> e <code>ipc</code>, porque son otros; fuera, son los mismos que los de cualquier proceso de tu sesión. En <code>/proc/self/cgroup</code>, un sistema con <i>cgroups</i> v2 muestra una sola línea que empieza con <code>0::</code> y la ruta del grupo (algo como <code>/user.slice/...</code>); dentro de un contenedor, suele ser <code>0::/</code>, porque ve su grupo como la raíz.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Comprueba si tu procesador soporta virtualización</h3></div><p>Vas a buscar las banderas de virtualización por hardware. Son comandos de solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>systeminfo | Select-String -Pattern "Hyper-V|Virtualiz"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>(Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>sysctl kern.hv_support</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>grep -E -o -m1 'vmx|svm' /proc/cpuinfo</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>lscpu | grep -i virtualization</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En Linux, <code>vmx</code> es Intel VT-x y <code>svm</code> es AMD-V. Si no sale nada, tu procesador no la tiene o está apagada en el firmware; si estás dentro de una máquina virtual, puede que no se la hayan expuesto.</span></li><li><span>En macOS, <code>kern.hv_support: 1</code> indica que el marco <code>Hypervisor.framework</code> puede crear máquinas virtuales.</span></li></ol><p><b>Qué observar:</b> la línea que indica soporte de virtualización por hardware. En Windows, si ya hay un hipervisor activo (Hyper-V, WSL 2 o la «integridad de memoria»), <code>systeminfo</code> dice «Se ha detectado un hipervisor» y <code>VirtualizationFirmwareEnabled</code> puede salir <code>False</code> aunque el procesador la soporte: el hipervisor ya usa esa función.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar de la región tenía en un mismo servidor físico el sistema de atención de clientes y una herramienta de monitoreo, cada una en su máquina virtual. Cuando la herramienta de monitoreo empezó a usar toda la memoria disponible, el hipervisor tuvo que quitarle memoria a las demás máquinas y el sistema de atención se volvió lentísimo, aunque su propio uso no había cambiado. La solución fue ponerle a cada máquina una reserva de memoria y un techo, y vigilar el uso del anfitrión, no solo el de cada invitado. Con los contenedores el problema aparece igual: un contenedor sin <i>cgroup</i> de memoria puede acabar con la memoria del anfitrión, y el sistema termina matando procesos que no tenían la culpa. La moraleja es la del capítulo: <b>aislar lo que se ve no limita lo que se gasta</b>.</p></div><div class="ml"><b>En la práctica</b><p><b>Un contenedor muerto con estado 137.</b> Quien opera contenedores en producción conoce el estado de salida 137: el contenedor fue muerto con <code>SIGKILL</code>, casi siempre por el OOM killer al pasar su límite de memoria. La causa no suele estar en el programa que muere, sino en un límite mal puesto: demasiado bajo para su carga real o sin margen para los picos. Se mira con <code>docker inspect</code> (el campo <code>OOMKilled</code>) o con el registro del núcleo (<code>dmesg</code> en Linux). Los orquestadores como Kubernetes distinguen la <b>solicitud</b> de memoria (lo que se garantiza) del <b>límite</b> (el tope duro): pasarse del tope es lo que provoca el 137. Cómo se configuran está en <a href="https://aaramirez.github.io/devops/temario.html" target="_blank" rel="noopener">DevOps</a>.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Una <b>máquina virtual virtualiza el hardware</b>: el hipervisor engaña a un sistema operativo entero, con apoyo de VT-x o AMD-V, tablas de páginas anidadas y dispositivos virtio, y cada máquina trae su propio núcleo. Un <b>contenedor virtualiza la vista que el núcleo le da a un proceso</b>: <i>namespaces</i> para lo que ve, <i>cgroups</i> para lo que gasta y capas de archivos para su raíz; no hay otro núcleo, solo un proceso con anteojeras. Por eso el contenedor es barato y rápido, y por eso aísla menos: comparte el núcleo y todas sus llamadas al sistema. Entre los dos extremos están gVisor, Firecracker y las microVM, que compran aislamiento a cambio de un poco de costo.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué un procesador x86 antiguo no se podía virtualizar con atrapar y emular?</summary><p>Porque tenía instrucciones sensibles que no eran privilegiadas, como <code>POPF</code>: en modo usuario no hacían trampa, simplemente daban otro resultado, y el hipervisor no se enteraba.</p></details><details><summary>¿Qué es una salida de la máquina virtual (VM exit) y por qué un <code>getpid</code> no la provoca?</summary><p>Es el cambio del procesador desde el modo invitado hacia el hipervisor. Un <code>getpid</code> lo atiende el núcleo invitado con sus propios privilegios, sin tocar nada que el hipervisor deba controlar.</p></details><details><summary>¿Por qué un contenedor arranca mucho más rápido que una máquina virtual?</summary><p>Porque no arranca un sistema operativo: es un proceso nuevo del núcleo ya en marcha, con <i>namespaces</i>, un <i>cgroup</i> y una raíz de archivos montada por capas.</p></details><details><summary>En el sistema de juguete, ¿qué PID tiene <code>lista</code> dentro del contenedor y cuál en el anfitrión?</summary><p>Dentro del contenedor es el PID 1; en el anfitrión es el PID 4, porque <code>init</code> es el 1, <code>consola</code> el 2 y el 3 ya terminó.</p></details><details><summary>Un contenedor con límite de 4 marcos corre un programa que necesita 2 de base y toca 4 páginas de montículo. ¿Qué pasa y con qué estado termina?</summary><p>Muere en la tercera página de montículo (0x4000): ya usa 4 marcos y el contenedor del juguete no tiene intercambio propio, así que el núcleo no puede mover nada y lanza el OOM killer. Termina por SIGKILL (señal 9), que el shell informa como 137 (128 + 9).</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué son los modos HS (<i>hypervisor-extended supervisor</i>) y VS (<i>virtual supervisor</i>) de la extensión H de RISC-V y cómo hace el procesador la traducción de direcciones en dos etapas?<small>Pista: busca «RISC-V hypervisor extension HS-mode VS-mode two-stage address translation».</small></li><li>¿Qué es una <i>unikernel</i> y en qué se parece a una máquina virtual con un solo programa?<small>Pista: busca «unikernel MirageOS IncludeOS».</small></li><li>¿Cuáles capacidades de Linux se le quitan por defecto a un contenedor y por qué esas?<small>Pista: busca «Docker default Linux capabilities dropped CAP_SYS_ADMIN».</small></li><li>¿Cómo hace un hipervisor para repartir la memoria entre máquinas virtuales (<i>ballooning</i>, KSM)?<small>Pista: busca «memory ballooning KVM KSM».</small></li><li>¿Qué diferencia hay entre cgroups v1 y v2?<small>Pista: busca «cgroups v2 unified hierarchy kernel documentation».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://en.wikipedia.org/wiki/Popek_and_Goldberg_virtualization_requirements" target="_blank" rel="noopener">Popek and Goldberg virtualization requirements <small>los tres requisitos y el teorema, con la referencia al artículo original de 1974, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man7/namespaces.7.html" target="_blank" rel="noopener">namespaces(7), manual de Linux <small>los tipos de <i>namespace</i> y sus llamadas, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man7/cgroups.7.html" target="_blank" rel="noopener">cgroups(7), manual de Linux <small>los <i>cgroups</i> v1 y v2 con la interfaz de memoria, en inglés</small></a><a class="vid" href="https://www.usenix.org/conference/nsdi20/presentation/agache" target="_blank" rel="noopener">Firecracker: lightweight virtualization for serverless applications (NSDI 2020) <small>el diseño de las microVM de Firecracker, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="13-lab-1"]');
+const $=s=>raiz.querySelector(s);
+let modo='ct';
+const OP={
+  pid:{n:'getpid()',ct:{k:1,s:0,t:'El núcleo del anfitrión lee el PID que le muestra el namespace de PID: devuelve, por ejemplo, 1.'},vm:{k:1,s:0,t:'Lo atiende el núcleo invitado, sin intervención del hipervisor: cuesta lo mismo que en una máquina real.'}},
+  wr:{n:'write()',ct:{k:1,s:0,t:'El núcleo del anfitrión escribe en la capa de escritura del contenedor, en su propio disco. Una sola llamada al sistema.'},vm:{k:2,s:1,t:'El núcleo invitado deja la orden en una cola virtio y avisa; el hipervisor la recibe en una salida de la VM y llama a write en el anfitrión.'}},
+  net:{n:'send()',ct:{k:1,s:0,t:'El paquete sale por la interfaz virtual del contenedor, cruza el puente del anfitrión y sale por la tarjeta real.'},vm:{k:2,s:1,t:'El núcleo invitado arma el paquete y avisa a la tarjeta virtual; una salida de la VM lleva el paquete al anfitrión.'}},
+  hlt:{n:'instrucción privilegiada',ct:{k:1,s:0,t:'Un proceso en modo usuario no puede ejecutarla, y apagar el anfitrión desde un contenedor exige un permiso que no tiene: falla.'},vm:{k:2,s:1,t:'El núcleo invitado sí la ejecuta, porque cree que es su máquina; el hardware provoca una salida de la VM y el hipervisor apaga solo a esa máquina virtual.'}}
+};
+const NOM={ct:'Contenedor',vm:'Máquina virtual',mv:'Contenedor dentro de una microVM'};
+function capas(){
+  if(modo==='ct')return[['apl','Proceso del contenedor','solo bibliotecas y aplicación'],['on','Núcleo del anfitrión','namespaces y cgroups'],['hw','Hardware','disco, red, CPU']];
+  if(modo==='vm')return[['apl','Aplicación del invitado','dentro de la VM'],['on','Núcleo invitado','un sistema completo'],['sal','Hipervisor','KVM, Hyper-V, Xen'],['on','Núcleo del anfitrión','atiende al hipervisor'],['hw','Hardware','disco, red, CPU']];
+  return[['apl','Proceso del contenedor','dentro de la microVM'],['on','Núcleo invitado mínimo','con namespaces y cgroups'],['sal','Hipervisor ligero','Firecracker, Cloud Hypervisor'],['on','Núcleo del anfitrión','atiende al hipervisor'],['hw','Hardware','disco, red, CPU']];
+}
+function calc(){
+  const op=$('#so13a-op').value,o=OP[op],d=modo==='ct'?o.ct:o.vm;
+  const cs=capas();
+  const fuera=(c,i)=>(op==='pid'&&c[0]==='hw')||(modo!=='ct'&&d.s===0&&(c[1].indexOf('Hipervisor')===0||i===3));
+  $('#so13a-pila').innerHTML=cs.map((c,i)=>{
+    const cl=c[0];
+    const off=fuera(c,i)?' off':'';
+    return '<div class="so13a-cap '+cl+off+'"><b>'+c[1]+'</b><small>'+c[2]+'</small><small>'+(off?'no interviene':'interviene')+'</small></div>';
+  }).join('');
+  $('#so13a-cuenta').innerHTML='<span>Núcleos que atienden: <b>'+d.k+'</b></span><span>Salidas al hipervisor: <b>'+d.s+'</b></span><span>Capas atravesadas: <b>'+cs.filter((c,i)=>!fuera(c,i)).length+'</b></span>';
+  $('#so13a-out').innerHTML='<span><b>'+NOM[modo]+'</b>, '+o.n+': '+d.t+'</span>';
+  raiz.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===modo)));
+}
+raiz.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{modo=b.dataset.m;calc();}));
+$('#so13a-op').addEventListener('input',calc);
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="13-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const NS=['pid','net','mnt','user'];
+const T={
+ pid:{n:'PID',
+  off:'<span class="cmd">$ ps</span>\n  1 init\n  2 consola\n  4 lista   (yo)\n<span class="cmd">$ kill 2</span>\n<span class="bad">funciona: apaga la consola del anfitrión</span>',
+  on:'<span class="cmd">$ ps</span>\n  1 lista   (yo)\n<span class="cmd">$ kill 2</span>\n<span class="bad">kill: no existe el proceso 2</span>'},
+ net:{n:'Red',
+  off:'<span class="cmd">$ ip addr</span>\nlo   127.0.0.1\neth0 192.0.2.10\n<span class="bad">el puerto 80 ya está en uso</span>',
+  on:'<span class="cmd">$ ip addr</span>\nlo    127.0.0.1\nveth0 198.51.100.2\nel puerto 80 está libre'},
+ mnt:{n:'Montajes',
+  off:'<span class="cmd">$ ls /</span>\n/home  /etc  /var  /bin\n<span class="bad">ve el /home y el /etc del anfitrión</span>',
+  on:'<span class="cmd">$ ls /</span>\n/bin  /lib  /etc\nsolo la imagen del contenedor'},
+ user:{n:'Usuarios',
+  off:'<span class="cmd">$ id</span>\nuid=1000 (usuario)\nno puede abrir /etc/shadow',
+  on:'<span class="cmd">$ id</span>\nuid=0 (root)  dentro\n<span class="cmd">el anfitrión lo ve:</span> uid=100000'}
+};
+const en=()=>NS.filter(n=>raiz.querySelector('[data-ns="'+n+'"]').checked);
+function calc(){
+  const on=en();
+  $('#so13b-cols').innerHTML=NS.map(n=>{const a=on.indexOf(n)>=0;return '<div class="so13b-ns'+(a?' on':'')+'"><h4>'+T[n].n+'<span>'+(a?'aislado':'compartido con el anfitrión')+'</span></h4><pre>'+(a?T[n].on:T[n].off)+'</pre></div>';}).join('');
+  let m;
+  if(on.length===0)m='Sin ningún <i>namespace</i> el proceso ve exactamente lo mismo que el anfitrión: <b>no está aislado de nada</b>. Es un proceso común.';
+  else if(on.length===4)m='Con los cuatro, el proceso cree tener su propia máquina: otro PID 1, otra red, otra raíz de archivos y un «root» propio. Sigue siendo <b>un proceso del núcleo del anfitrión</b>, que además hace falta limitar con <i>cgroups</i> (laboratorio siguiente).';
+  else m='Aislado: <b>'+on.map(n=>T[n].n).join(', ')+'</b>. Sigue compartiendo con el anfitrión: '+NS.filter(n=>on.indexOf(n)<0).map(n=>T[n].n).join(', ')+'. Un contenedor es la suma de los <i>namespaces</i> que se le activan.';
+  if(on.indexOf('pid')>=0&&on.indexOf('user')<0)m+=' Ojo: sin <i>namespace</i> de usuarios, el proceso sigue siendo el mismo uid que fuera.';
+  $('#so13b-out').innerHTML='<span>'+m+'</span>';
+}
+raiz.querySelectorAll('[data-ns]').forEach(c=>c.addEventListener('input',calc));
+$('#so13b-ninguno').addEventListener('click',()=>{raiz.querySelectorAll('[data-ns]').forEach(c=>c.checked=false);calc();});
+$('#so13b-todos').addEventListener('click',()=>{raiz.querySelectorAll('[data-ns]').forEach(c=>c.checked=true);calc();});
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="13-lab-3"]');
+const $=s=>raiz.querySelector(s);
+const BASE=2,SWAPMAX=4;
+let tocadas,enSwap,vivo,estado;
+function reiniciar(){tocadas=0;enSwap=0;vivo=true;estado=null;if(BASE>+$('#so13c-lim').value){vivo=false;estado={t:'oom',pag:0};}dibujar();}
+function usoMem(){return BASE+tocadas-enSwap;}
+function paso(){
+  const lim=+$('#so13c-lim').value,tot=+$('#so13c-pag').value;
+  if(!vivo||tocadas>=tot)return false;
+  const pag=0x2+tocadas;
+  if(usoMem()+1<=lim){tocadas++;estado={t:'ok',pag:pag};}
+  else if($('#so13c-swap').checked&&enSwap<SWAPMAX&&usoMem()>0){tocadas++;enSwap++;estado={t:'swap',pag:pag};}
+  else{vivo=false;estado={t:'oom',pag:pag};}
+  return true;
+}
+function hex(p){return '0x'+p.toString(16).toUpperCase()+'000';}
+function dibujar(){
+  const lim=+$('#so13c-lim').value,tot=+$('#so13c-pag').value;
+  $('#so13c-lim-o').textContent=lim+(lim===1?' marco':' marcos')+' ('+(lim*4)+' KiB)';
+  $('#so13c-pag-o').textContent=tot+(tot===1?' página':' páginas');
+  let h='';
+  const u=usoMem();
+  for(let i=0;i<8;i++){
+    let c='so13c-m',t='libre';
+    if(i<BASE&&(vivo||u>0)){c+=' base';t=i===0?'texto + lista<br>0x0000':'pila<br>0xF000';}
+    else if(i>=BASE&&i<BASE+tocadas-enSwap){c+=' usado';t='montículo<br>'+hex(0x2+i-BASE+enSwap);}
+    if(i>=lim&&c.indexOf('muerto')<0)c+=' fuera';
+    if(!vivo&&estado&&estado.t==='oom'&&estado.pag>0&&i===Math.min(lim,7)){c='so13c-m muerto';t='OOM<br>'+hex(estado.pag);}
+    if(!vivo&&estado&&estado.t==='oom'&&estado.pag===0&&i===0){c='so13c-m muerto';t='OOM<br>al cargar';}
+    h+='<div class="'+c+'">'+t+'</div>';
+  }
+  $('#so13c-marcos').innerHTML=h;
+  $('#so13c-pie').textContent='Uso: '+u+' de '+lim+' marcos'+(enSwap?'; en swap: '+enSwap:'')+(lim<8?'. Los marcos atenuados quedan fuera del límite.':'.');
+  leer();
+}
+function leer(){
+  const lim=+$('#so13c-lim').value,tot=+$('#so13c-pag').value;
+  let m;
+  if(!estado)m=BASE>lim?'El límite es menor que lo que el programa necesita solo para arrancar ('+BASE+' marcos): lo mataría al cargarse.':'El programa arranca con '+BASE+' marcos y tocará '+tot+' páginas de montículo. Con un límite de '+lim+' marcos, cabe si '+(BASE+tot)+' ≤ '+lim+'.';
+  else if(estado.t==='ok')m='Página '+hex(estado.pag)+' tocada: fallo de página resuelto con un marco libre del cgroup. Uso: '+usoMem()+' de '+lim+'.';
+  else if(estado.t==='swap')m='Página '+hex(estado.pag)+': el cgroup estaba lleno y, con el intercambio permitido (no es el caso del juguete), el núcleo mandó la página más vieja al swap (lento) y reutilizó su marco. '+enSwap+' de '+SWAPMAX+' marcos de swap en uso.';
+  else if(estado.pag===0)m='El límite ('+lim+(lim===1?' marco':' marcos')+') es menor que lo que el programa necesita solo para arrancar ('+BASE+' marcos): el <b>OOM killer</b> lo mata al cargarse, con SIGKILL (señal 9): estado 137.';
+  else m='Página '+hex(estado.pag)+': el cgroup está en '+lim+' de '+lim+' y '+($('#so13c-swap').checked?'el intercambio también está lleno':'el contenedor no tiene intercambio propio')+': no hay nada que mover. El núcleo lanza el <b>OOM killer</b> y mata al proceso con SIGKILL (señal 9), que se informa como <b>estado 137</b> (128 + 9). El resto del sistema ni se entera.';
+  if(vivo&&estado&&tocadas>=tot&&estado.t!=='oom')m+=' El programa terminó bien.';
+  $('#so13c-out').innerHTML='<span>'+m+'</span>';
+}
+$('#so13c-paso').addEventListener('click',()=>{if(paso())dibujar();});
+$('#so13c-todo').addEventListener('click',()=>{while(paso());dibujar();});
+$('#so13c-reini').addEventListener('click',reiniciar);
+['#so13c-lim','#so13c-pag','#so13c-swap'].forEach(id=>$(id).addEventListener('input',reiniciar));
+reiniciar();
+})();
+</script>
+</body>
+</html>

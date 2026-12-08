@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Paginación bajo demanda · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="paginacion-bajo-demanda">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 10 DE 14</span><h1>Fallos de página y reemplazo</h1><p class="lede">La tabla de páginas del capítulo anterior tenía un bit V y, hasta ahora, V = 0 era un error. Este capítulo le da otro significado: «la página existe, pero todavía no está en memoria». Con eso el sistema operativo puede ejecutar programas más grandes que la memoria, arrancarlos sin leerlos enteros, copiar un proceso sin copiar sus datos y leer un archivo como si fuera un arreglo. El precio es decidir qué página sacar cuando la memoria se llena, y ahí un algoritmo mediocre es la diferencia entre un equipo ágil y uno que se arrastra.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Paginación bajo demanda: la página llega cuando se toca</h2><div class="prose"><p>Un programa de 100 MiB rara vez usa los 100 MiB en el primer segundo: usa el código de arranque, unas pocas estructuras, y deja el resto (las funciones de errores, los menús que nadie abre) sin tocar. Leerlo entero antes de empezar sería un desperdicio de tiempo y de memoria.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una biblioteca con un escritorio pequeño. Pides un libro al archivo cuando lo necesitas, no cuando entras a la biblioteca: ir al archivo tarda mucho, así que conviene pedirlo solo si de verdad se va a leer. Y como el escritorio se llena, de vez en cuando hay que devolver un libro para hacer espacio. La <b>paginación bajo demanda</b> es esa política: una página llega a la memoria <b>cuando se toca</b>, y no antes.</p></div><div class="prose"><p>La <b>paginación bajo demanda</b> (<i>demand paging</i>) deja que las páginas de un proceso estén en la memoria física o en el disco. En la entrada de la tabla, el bit V (de <a href="09-memoria-virtual.html">el capítulo 9</a>) dice cuál es el caso: V = 1, la página está en un marco; V = 0, no está, y el resto de la entrada puede guardar dónde buscarla (en el archivo ejecutable, en el <b>área de intercambio</b> (<i>swap area</i>, la zona del disco donde se guardan las páginas que salieron de la memoria) o en ninguna parte, si hay que crearla vacía). El ejecutable se carga <b>sin leer sus páginas</b>: el núcleo solo arma la tabla con todas las entradas en V = 0 y deja que los primeros accesos las traigan.</p><p>En el sistema de juguete, el cargador de <code>lista</code> ya no copia nada. Crea la tabla con las 16 entradas inválidas y empieza a ejecutar en 0x0000. El programa de la lista hace 38 accesos a memoria (33 instrucciones y 5 lecturas de la lista) y todos caen en la página 0: <b>un solo fallo</b>, el de la primera instrucción, y de ahí en adelante todo acierta. La pila (página 0xF) se carga al tocarla por primera vez, cuando <code>lista</code> llama a <code>write</code>: con eso <code>lista</code> ocupa solo 2 marcos, el de la página 0 y el de la pila, aunque su tabla tenga cuatro páginas válidas (capítulo 9).</p><p>El mecanismo vale la pena por una razón de números. Un acceso a la memoria cuesta unos 100 ns; leer del disco giratorio cuesta unos 8 ms, <b>80.000 veces más</b>. Si la probabilidad de fallo es <i>p</i>, el tiempo efectivo de acceso es 100 × (1 − <i>p</i>) + 8.000.000 × <i>p</i> nanosegundos. Con <i>p</i> = 1/1.000 sale 8.100 ns, <b>81 veces más lento</b> que sin fallos. Para que la lentitud no pase del 10 %, hay que fallar menos de una vez cada 800.000 accesos. Todo el capítulo es sobre cómo lograrlo.</p></div></section>
+<section><h2>Un fallo de página paso a paso</h2><div class="prose"><p>Un <b>fallo de página</b> (<i>page fault</i>) es una excepción que lanza la <b>MMU</b> (<i>Memory Management Unit</i>, unidad de gestión de memoria) cuando una traducción no puede completarse. No es siempre un error: es la manera en que el hardware le dice al núcleo «necesito ayuda con esta dirección». En RISC-V (la arquitectura abierta de procesadores del curso), las causas son 12 (falla al buscar una instrucción), 13 (al leer un dato) y 15 (al escribir), y el hardware deja en <code>sepc</code> la instrucción que falló y en <code>stval</code> la dirección que la causó; es la misma trampa del <a href="https://aaramirez.github.io/arquitectura-del-computador/13-interrupciones-y-privilegios.html" target="_blank" rel="noopener">capítulo 13 de Arquitectura</a>.</p><p>El manejador del núcleo distingue tres casos:</p><ol class="steps"><li><span><b>Dirección ilegal.</b> No pertenece a ninguna región del proceso (un puntero perdido) o el permiso no alcanza. El núcleo termina el proceso con la señal <code>SIGSEGV</code> (<i>segmentation fault</i>, aunque ya no haya segmentos).</span></li><li><span><b>Fallo menor</b> (<i>minor fault</i>). La página es legal y el contenido ya está en memoria (en otro marco, o en la <b>caché de páginas</b>, <i>page cache</i>, la parte de la memoria donde el núcleo guarda los bloques de archivos ya leídos); solo falta arreglar la tabla. Cuesta microsegundos.</span></li><li><span><b>Fallo mayor</b> (<i>major fault</i>). La página es legal pero hay que traerla del disco. Cuesta milisegundos, y el proceso se bloquea.</span></li></ol><p>El recorrido del fallo mayor tiene ocho pasos. La instrucción que falla <b>no termina</b>; después de resolver el problema, se <b>repite</b> desde el principio, y esa es una exigencia de diseño del hardware: la instrucción tiene que poder reiniciarse sin efectos a medias.</p></div><figure class="fig fig-flujo" id="10-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 640" style="min-width:780px" role="img" aria-label="Diagrama de secuencia de un fallo de página. Participantes: programa, MMU, núcleo y disco. 1, el programa ejecuta lw con la dirección 0x3ABC. 2, la MMU encuentra la entrada 3 inválida y lanza una excepción de fallo de página. 3, el núcleo comprueba que la dirección es legal y busca un marco libre o elige una víctima. 4, pide al disco leer la página; el proceso pasa a bloqueado y corre otro. 5, el disco interrumpe al terminar, unos 8 milisegundos después. 6, el núcleo actualiza la entrada con el marco y el bit V, y el proceso pasa a listo. 7, regresa con sret y la instrucción lw se repite. 8, ahora la traducción funciona. A la derecha, las fases: detectar, decidir, leer del disco, actualizar y repetir." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s101-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s101-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s101-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s101-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s101-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN FALLO DE PÁGINA, DE LA INSTRUCCIÓN QUE FALLA A LA QUE SE REPITE</text>
+<rect x="25.0" y="40" width="130" height="44" rx="6" class="c-apl"/>
+<text x="90" y="59" class="t t-s t-b" text-anchor="middle">Programa</text>
+<text x="90" y="75" class="t t-xs t-m" text-anchor="middle">modo U</text>
+<line x1="90" y1="84" x2="90" y2="620" class="vida"/>
+<rect x="195.0" y="40" width="130" height="44" rx="6" class="c-fis"/>
+<text x="260" y="59" class="t t-s t-b" text-anchor="middle">MMU</text>
+<text x="260" y="75" class="t t-xs t-m" text-anchor="middle">hardware</text>
+<line x1="260" y1="84" x2="260" y2="620" class="vida"/>
+<rect x="405.0" y="40" width="130" height="44" rx="6" class="c-red"/>
+<text x="470" y="59" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="470" y="75" class="t t-xs t-m" text-anchor="middle">manejador, modo S</text>
+<line x1="470" y1="84" x2="470" y2="620" class="vida"/>
+<rect x="595.0" y="40" width="130" height="44" rx="6" class="c-enl"/>
+<text x="660" y="59" class="t t-s t-b" text-anchor="middle">Disco</text>
+<text x="660" y="75" class="t t-xs t-m" text-anchor="middle">área de intercambio</text>
+<line x1="660" y1="84" x2="660" y2="620" class="vida"/>
+<line x1="94" y1="118" x2="256" y2="118" class="ln s-apl" marker-end="url(#s101-apl)" style="stroke-width:1.6"/>
+<text x="175" y="110" class="t t-s t-b k-apl" text-anchor="middle">① lw t0, 0(a0)</text>
+<text x="175" y="134" class="t t-s t-mono" text-anchor="middle">a0 = 0x3ABC</text>
+<text x="260" y="168" class="t t-s t-mono" text-anchor="middle">entrada 3: V = 0</text>
+<line x1="264" y1="190" x2="466" y2="190" class="ln s-fis" marker-end="url(#s101-fis)" style="stroke-width:1.6"/>
+<text x="365" y="182" class="t t-s t-b k-fis" text-anchor="middle">② excepción: fallo de página</text>
+<text x="365" y="206" class="t t-s t-mono" text-anchor="middle">causa 13, stval = 0x3ABC</text>
+<text x="470" y="250" class="t t-s t-b k-red" text-anchor="middle">③ ¿0x3ABC es legal? sí: es el montículo</text>
+<text x="470" y="268" class="t t-s t-m" text-anchor="middle">busca un marco libre (o elige víctima con el reloj)</text>
+<line x1="474" y1="310" x2="656" y2="310" class="ln s-red" marker-end="url(#s101-red)" style="stroke-width:1.6"/>
+<text x="565" y="302" class="t t-s t-b k-red" text-anchor="middle">④ lee la página en el marco</text>
+<text x="565" y="326" class="t t-s t-mono" text-anchor="middle">proceso: bloqueado; corre otro</text>
+<line x1="656" y1="380" x2="474" y2="380" class="ln s-enl" marker-end="url(#s101-enl)" style="stroke-width:1.6"/>
+<text x="565" y="372" class="t t-s t-b k-enl" text-anchor="middle">⑤ interrupción: ya llegó</text>
+<text x="565" y="396" class="t t-s t-mono" text-anchor="middle">unos 8 ms después</text>
+<text x="470" y="440" class="t t-s t-b k-red" text-anchor="middle">⑥ entrada 3 = marco, V = 1</text>
+<text x="470" y="458" class="t t-s t-m" text-anchor="middle">proceso: bloqueado → listo</text>
+<line x1="466" y1="500" x2="94" y2="500" class="ln s-red" marker-end="url(#s101-red)" style="stroke-width:1.6"/>
+<text x="280" y="492" class="t t-s t-b k-red" text-anchor="middle">⑦ sret: se repite el lw</text>
+<text x="280" y="516" class="t t-s t-mono" text-anchor="middle">sepc = la dirección del lw</text>
+<text x="175" y="560" class="t t-s t-b k-apl" text-anchor="middle">⑧ ahora la traducción funciona</text>
+<text x="175" y="578" class="t t-s t-m" text-anchor="middle">el programa no notó nada</text>
+<rect x="780" y="100" width="10" height="112" rx="3" class="c-fis"/>
+<text x="798" y="154.0" class="t t-s t-b" text-anchor="start">Detectar</text>
+<text x="798" y="169.0" class="t t-xs t-m" text-anchor="start">hardware, ~ciclos</text>
+<rect x="780" y="230" width="10" height="60" rx="3" class="c-red"/>
+<text x="798" y="258.0" class="t t-s t-b" text-anchor="start">Decidir</text>
+<text x="798" y="273.0" class="t t-xs t-m" text-anchor="start">núcleo, ~µs</text>
+<rect x="780" y="300" width="10" height="110" rx="3" class="c-enl"/>
+<text x="798" y="353.0" class="t t-s t-b" text-anchor="start">Leer</text>
+<text x="798" y="368.0" class="t t-xs t-m" text-anchor="start">disco, ~8 ms</text>
+<rect x="780" y="424" width="10" height="50" rx="3" class="c-red"/>
+<text x="798" y="447.0" class="t t-s t-b" text-anchor="start">Actualizar</text>
+<text x="798" y="462.0" class="t t-xs t-m" text-anchor="start">núcleo, ~µs</text>
+<rect x="780" y="484" width="10" height="100" rx="3" class="c-apl"/>
+<text x="798" y="532.0" class="t t-s t-b" text-anchor="start">Repetir</text>
+<text x="798" y="547.0" class="t t-xs t-m" text-anchor="start">instrucción</text>
+</svg></div><figcaption><b>Un fallo de página mayor, de la instrucción que falla a la que se repite.</b> El programa ejecuta <code>lw</code> sobre 0x3ABC; la MMU encuentra la entrada 3 con V = 0 y lanza la excepción (causa 13, <code>stval</code> = 0x3ABC). El núcleo comprueba que la dirección es legal (es el montículo) y busca un marco libre, o elige una víctima. Pide la lectura al disco y bloquea al proceso; el planificador corre otro. Unos 8 ms después, el disco interrumpe. El núcleo completa la entrada (marco, V = 1), pasa el proceso a listo y regresa con <code>sret</code>: el <code>lw</code> se repite y ahora funciona. La barra de la derecha muestra que casi todo el tiempo es esperar al disco.</figcaption></figure></section>
+<section><h2>Reemplazo: FIFO, el algoritmo óptimo de Bélády y LRU</h2><div class="prose"><p>Cuando falla una página y <b>no hay marcos libres</b>, hay que escoger una <b>víctima</b> (<i>victim</i>): una página que sale de memoria para dejar su marco. Si la víctima fue modificada (su bit D, <i>dirty</i>, vale 1), primero hay que escribirla al disco; si no, basta con descartarla, porque hay una copia idéntica. La elección es el <b>algoritmo de reemplazo</b> (<i>page replacement algorithm</i>).</p><p>Para comparar, se usa una <b>cadena de referencias</b> (<i>reference string</i>), la lista de páginas que el programa toca, en orden. La del curso tiene 20 referencias: 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1. Se mide cuántos fallos produce cada algoritmo con 3 y con 4 marcos.</p><ul><li><b>FIFO</b> (<i>first in, first out</i>): sale la página que lleva más tiempo en memoria. Es simple (una cola) y no mira para nada cómo se usa cada página: puede sacar justo la que está en pleno uso. Con 3 marcos, <b>15 fallos</b>.</li><li><b>Óptimo</b> (<i>optimal</i>, OPT o MIN), de László Bélády (1966): sale la página que <b>tardará más en volver a usarse</b>. Es el mejor posible, y es imposible de implementar, porque exige conocer el futuro. Sirve como regla para medir a los demás. Con 3 marcos, <b>9 fallos</b>.</li><li><b>LRU</b> (<i>least recently used</i>, la menos usada recientemente): sale la que lleva más tiempo sin tocarse. Se apoya en que el pasado reciente predice el futuro cercano, y esa es la localidad. Con 3 marcos, <b>12 fallos</b>.</li></ul></div><figure class="fig fig-esquema" id="10-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 330" style="min-width:880px" role="img" aria-label="Traza de FIFO con 3 marcos sobre la cadena de referencias 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1. Cada columna es una referencia; debajo, el contenido de los tres marcos. Las celdas naranja son fallos y muestran la página que acaba de entrar. FIFO produce 15 fallos en 20 referencias; los 5 aciertos son las referencias 5, 12, 13, 16 y 17 de la cadena." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s102-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s102-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s102-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s102-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s102-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">FIFO CON 3 MARCOS: 15 FALLOS EN 20 REFERENCIAS</text>
+<text x="70" y="60" class="t t-s t-b" text-anchor="end">referencia</text>
+<text x="70" y="110" class="t t-s t-m" text-anchor="end">marco 0</text>
+<text x="70" y="144" class="t t-s t-m" text-anchor="end">marco 1</text>
+<text x="70" y="178" class="t t-s t-m" text-anchor="end">marco 2</text>
+<text x="70" y="232" class="t t-s t-b" text-anchor="end">¿fallo?</text>
+<rect x="90" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="108.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">7</text>
+<rect x="90" y="90" width="36" height="30" rx="4" class="c-fis"/>
+<text x="108.0" y="110" class="t t-s t-b t-mono" text-anchor="middle">7</text>
+<rect x="90" y="124" width="36" height="30" rx="4" class="caja"/>
+<rect x="90" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="108.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="129" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="147.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="129" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="147.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">7</text>
+<rect x="129" y="124" width="36" height="30" rx="4" class="c-fis"/>
+<text x="147.0" y="144" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="129" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="147.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="168" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="186.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">1</text>
+<rect x="168" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="186.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">7</text>
+<rect x="168" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="186.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="168" y="158" width="36" height="30" rx="4" class="c-fis"/>
+<text x="186.0" y="178" class="t t-s t-b t-mono" text-anchor="middle">1</text>
+<text x="186.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="207" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="225.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">2</text>
+<rect x="207" y="90" width="36" height="30" rx="4" class="c-fis"/>
+<text x="225.0" y="110" class="t t-s t-b t-mono" text-anchor="middle">2</text>
+<rect x="207" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="225.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="207" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="225.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">1</text>
+<text x="225.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="246" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="264.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="246" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="264.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<rect x="246" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="264.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="246" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="264.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">1</text>
+<text x="264.0" y="232" class="t t-s t-m" text-anchor="middle">·</text>
+<rect x="285" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="303.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">3</text>
+<rect x="285" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="303.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<rect x="285" y="124" width="36" height="30" rx="4" class="c-fis"/>
+<text x="303.0" y="144" class="t t-s t-b t-mono" text-anchor="middle">3</text>
+<rect x="285" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="303.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">1</text>
+<text x="303.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="324" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="342.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="324" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="342.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<rect x="324" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="342.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">3</text>
+<rect x="324" y="158" width="36" height="30" rx="4" class="c-fis"/>
+<text x="342.0" y="178" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<text x="342.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="363" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="381.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">4</text>
+<rect x="363" y="90" width="36" height="30" rx="4" class="c-fis"/>
+<text x="381.0" y="110" class="t t-s t-b t-mono" text-anchor="middle">4</text>
+<rect x="363" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="381.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">3</text>
+<rect x="363" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="381.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<text x="381.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="402" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="420.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">2</text>
+<rect x="402" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="420.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">4</text>
+<rect x="402" y="124" width="36" height="30" rx="4" class="c-fis"/>
+<text x="420.0" y="144" class="t t-s t-b t-mono" text-anchor="middle">2</text>
+<rect x="402" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="420.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<text x="420.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="441" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="459.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">3</text>
+<rect x="441" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="459.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">4</text>
+<rect x="441" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="459.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<rect x="441" y="158" width="36" height="30" rx="4" class="c-fis"/>
+<text x="459.0" y="178" class="t t-s t-b t-mono" text-anchor="middle">3</text>
+<text x="459.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="480" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="498.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="480" y="90" width="36" height="30" rx="4" class="c-fis"/>
+<text x="498.0" y="110" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="480" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="498.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<rect x="480" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="498.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">3</text>
+<text x="498.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="519" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="537.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">3</text>
+<rect x="519" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="537.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="519" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="537.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<rect x="519" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="537.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">3</text>
+<text x="537.0" y="232" class="t t-s t-m" text-anchor="middle">·</text>
+<rect x="558" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="576.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">2</text>
+<rect x="558" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="576.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="558" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="576.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<rect x="558" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="576.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">3</text>
+<text x="576.0" y="232" class="t t-s t-m" text-anchor="middle">·</text>
+<rect x="597" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="615.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">1</text>
+<rect x="597" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="615.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="597" y="124" width="36" height="30" rx="4" class="c-fis"/>
+<text x="615.0" y="144" class="t t-s t-b t-mono" text-anchor="middle">1</text>
+<rect x="597" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="615.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">3</text>
+<text x="615.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="636" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="654.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">2</text>
+<rect x="636" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="654.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="636" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="654.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">1</text>
+<rect x="636" y="158" width="36" height="30" rx="4" class="c-fis"/>
+<text x="654.0" y="178" class="t t-s t-b t-mono" text-anchor="middle">2</text>
+<text x="654.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="675" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="693.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="675" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="693.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="675" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="693.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">1</text>
+<rect x="675" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="693.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<text x="693.0" y="232" class="t t-s t-m" text-anchor="middle">·</text>
+<rect x="714" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="732.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">1</text>
+<rect x="714" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="732.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="714" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="732.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">1</text>
+<rect x="714" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="732.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<text x="732.0" y="232" class="t t-s t-m" text-anchor="middle">·</text>
+<rect x="753" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="771.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">7</text>
+<rect x="753" y="90" width="36" height="30" rx="4" class="c-fis"/>
+<text x="771.0" y="110" class="t t-s t-b t-mono" text-anchor="middle">7</text>
+<rect x="753" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="771.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">1</text>
+<rect x="753" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="771.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<text x="771.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="792" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="810.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="792" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="810.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">7</text>
+<rect x="792" y="124" width="36" height="30" rx="4" class="c-fis"/>
+<text x="810.0" y="144" class="t t-s t-b t-mono" text-anchor="middle">0</text>
+<rect x="792" y="158" width="36" height="30" rx="4" class="caja"/>
+<text x="810.0" y="178" class="t t-s t-m t-mono" text-anchor="middle">2</text>
+<text x="810.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<rect x="831" y="40" width="36" height="28" rx="4" class="caja"/>
+<text x="849.0" y="59" class="t t-s t-b t-mono" text-anchor="middle">1</text>
+<rect x="831" y="90" width="36" height="30" rx="4" class="caja"/>
+<text x="849.0" y="110" class="t t-s t-m t-mono" text-anchor="middle">7</text>
+<rect x="831" y="124" width="36" height="30" rx="4" class="caja"/>
+<text x="849.0" y="144" class="t t-s t-m t-mono" text-anchor="middle">0</text>
+<rect x="831" y="158" width="36" height="30" rx="4" class="c-fis"/>
+<text x="849.0" y="178" class="t t-s t-b t-mono" text-anchor="middle">1</text>
+<text x="849.0" y="232" class="t t-s t-b k-fis" text-anchor="middle">F</text>
+<text x="450" y="275" class="t t-s t-m" text-anchor="middle">cada fallo carga la página en el marco que lleva más tiempo ocupado, sin mirar si se usó hace poco</text>
+<text x="450" y="300" class="t t-s t-b" text-anchor="middle">aciertos: referencias 5, 12, 13, 16 y 17</text>
+</svg></div><figcaption><b>FIFO con 3 marcos sobre la cadena del curso.</b> Cada columna es una referencia; debajo, el contenido de los tres marcos. Las celdas naranja son los fallos y muestran la página recién cargada. Hay 15 fallos en 20 referencias, y los cinco aciertos son las referencias 5, 12, 13, 16 y 17. Cada fallo, cuando la memoria está llena, saca la página más antigua, sin importar si se usó hace un instante.</figcaption></figure><div class="prose"><p>Con 4 marcos las cifras son: FIFO <b>10</b>, óptimo <b>8</b>, LRU <b>8</b>. LRU rastrea al óptimo de cerca en esta cadena, y por eso es el modelo de lo que se busca. El problema es que implementarlo exactamente exige anotar el momento de <b>cada</b> acceso a memoria (o mover la página al frente de una lista en cada acceso), y eso no se puede pedir al hardware en cada <code>lw</code>. Lo veremos en la sección del reloj.</p></div><figure class="fig fig-comparacion" id="10-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="Barras con los fallos de página de cuatro algoritmos sobre la cadena 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1. Con 3 marcos: FIFO 15, óptimo 9, LRU 12, reloj 14. Con 4 marcos: FIFO 10, óptimo 8, LRU 8, reloj 9. El óptimo es el piso que nadie puede igualar sin conocer el futuro; LRU y el reloj se acercan, FIFO queda más lejos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s103-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s103-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s103-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s103-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s103-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">FALLOS DE PÁGINA EN 20 REFERENCIAS, POR ALGORITMO</text>
+<text x="40" y="70" class="t t-s t-b" text-anchor="start">con 3 marcos</text>
+<text x="120" y="104" class="t t-s t-b" text-anchor="end">FIFO</text>
+<rect x="130" y="84" width="450" height="28" rx="4" class="c-fis"/>
+<text x="590" y="103" class="t t-s t-b t-mono" text-anchor="start">15</text>
+<text x="120" y="138" class="t t-s t-b" text-anchor="end">Óptimo</text>
+<rect x="130" y="118" width="270" height="28" rx="4" class="c-enl"/>
+<text x="410" y="137" class="t t-s t-b t-mono" text-anchor="start">9</text>
+<text x="120" y="172" class="t t-s t-b" text-anchor="end">LRU</text>
+<rect x="130" y="152" width="360" height="28" rx="4" class="c-red"/>
+<text x="500" y="171" class="t t-s t-b t-mono" text-anchor="start">12</text>
+<text x="120" y="206" class="t t-s t-b" text-anchor="end">Reloj</text>
+<rect x="130" y="186" width="420" height="28" rx="4" class="c-tra"/>
+<text x="560" y="205" class="t t-s t-b t-mono" text-anchor="start">14</text>
+<text x="40" y="244" class="t t-s t-b" text-anchor="start">con 4 marcos</text>
+<text x="120" y="278" class="t t-s t-b" text-anchor="end">FIFO</text>
+<rect x="130" y="258" width="300" height="28" rx="4" class="c-fis"/>
+<text x="440" y="277" class="t t-s t-b t-mono" text-anchor="start">10</text>
+<text x="120" y="312" class="t t-s t-b" text-anchor="end">Óptimo</text>
+<rect x="130" y="292" width="240" height="28" rx="4" class="c-enl"/>
+<text x="380" y="311" class="t t-s t-b t-mono" text-anchor="start">8</text>
+<text x="120" y="346" class="t t-s t-b" text-anchor="end">LRU</text>
+<rect x="130" y="326" width="240" height="28" rx="4" class="c-red"/>
+<text x="380" y="345" class="t t-s t-b t-mono" text-anchor="start">8</text>
+<text x="120" y="380" class="t t-s t-b" text-anchor="end">Reloj</text>
+<rect x="130" y="360" width="270" height="28" rx="4" class="c-tra"/>
+<text x="410" y="379" class="t t-s t-b t-mono" text-anchor="start">9</text>
+<text x="130" y="412" class="t t-s t-m" text-anchor="start">el óptimo es un piso teórico: necesita conocer las referencias futuras</text>
+</svg></div><figcaption><b>Fallos de página de cuatro algoritmos en 20 referencias.</b> Con 3 marcos: FIFO 15, óptimo 9, LRU 12 y reloj 14. Con 4 marcos: FIFO 10, óptimo 8, LRU 8 y reloj 9. El óptimo es un piso teórico; LRU y el reloj se acercan, y FIFO queda más lejos.</figcaption></figure><div class="lab" id="10-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Simulador de reemplazo: escribe una secuencia de referencias, elige el algoritmo y el número de marcos, y cuenta los fallos</h3></div><p class="hint">Con la cadena del capítulo y 3 marcos, prueba FIFO, óptimo, LRU y reloj: deben dar 15, 9, 12 y 14 fallos. Sube a 4 marcos y mira 10, 8, 8 y 9. Después escribe tu propia cadena, o usa «Ciclo de 4 páginas»: es la cadena en la que LRU y FIFO fallan siempre cuando los marcos no alcanzan, porque el programa pide justo la página que acaba de sacar.</p><style>
+[id="10-lab-1"] .so10a-esc{overflow-x:auto}
+[id="10-lab-1"] table.so10a-t{border-collapse:separate;border-spacing:3px;font:600 .8rem var(--f-mono);text-align:center}
+[id="10-lab-1"] table.so10a-t th{font:700 .7rem var(--f-display);color:var(--muted);text-align:right;padding-right:6px;white-space:nowrap}
+[id="10-lab-1"] table.so10a-t td{min-width:30px;padding:4px 3px;border-radius:5px;border:1px solid var(--line);background:var(--card);color:var(--muted)}
+[id="10-lab-1"] table.so10a-t td.n{background:var(--c-fis-s);border-color:var(--c-fis);color:var(--ink)}
+[id="10-lab-1"] table.so10a-t td.ref{background:var(--paper);color:var(--ink)}
+[id="10-lab-1"] table.so10a-t td.f{border:0;background:none;color:var(--warm)}
+[id="10-lab-1"] table.so10a-t td.a{border:0;background:none}
+[id="10-lab-1"] table.so10a-t td small{font:500 .62rem var(--f-mono);color:var(--muted);display:block}
+[id="10-lab-1"] .so10a-comp{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+[id="10-lab-1"] .so10a-comp div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--paper);font:500 .82rem var(--f-display);display:grid;gap:2px}
+[id="10-lab-1"] .so10a-comp div.sel{border-color:var(--accent);background:var(--accent-soft)}
+[id="10-lab-1"] .so10a-comp b{font:700 1.3rem var(--f-mono)}
+</style>
+<div class="opciones">
+  <label>Cadena de referencias (números separados por espacios)<input type="text" id="c10l1-ref" value="7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1" spellcheck="false" autocomplete="off" style="font:500 .95rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%"></label>
+  <label>Algoritmo<select id="c10l1-alg"><option value="fifo">FIFO</option><option value="opt">Óptimo de Bélády</option><option value="lru" selected>LRU</option><option value="reloj">Reloj</option></select></label>
+</div>
+<div class="ctls"><div class="ctl"><label for="c10l1-n">Marcos de memoria</label><output id="c10l1-n-o"></output><input type="range" id="c10l1-n" min="1" max="7" step="1" value="3"></div></div>
+<div class="btns" role="group" aria-label="Cadenas de ejemplo">
+  <button type="button" data-r="7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1">Cadena del capítulo</button>
+  <button type="button" data-r="1 2 3 4 1 2 5 1 2 3 4 5">Cadena de Bélády</button>
+  <button type="button" data-r="1 2 3 4 1 2 3 4 1 2 3 4">Ciclo de 4 páginas</button>
+  <button type="button" data-r="1 1 1 1 2 2 2 2 3 3 3 3">Mucha localidad</button>
+</div>
+<div class="so10a-esc"><table class="so10a-t" id="c10l1-tab" aria-hidden="true"></table></div>
+<div class="so10a-comp" id="c10l1-comp" aria-hidden="true"></div>
+<div class="readout texto" id="c10l1-out" aria-live="polite"></div></div></section>
+<section><h2>La anomalía de Bélády: más marcos, más fallos</h2><div class="prose"><p>Parece obvio que más memoria produce menos fallos. Con FIFO no siempre es cierto. En 1969, Bélády, Nelson y Shedler mostraron una cadena en la que <b>añadir un marco aumenta los fallos</b>. Con la cadena 1 2 3 4 1 2 5 1 2 3 4 5 y FIFO: con 3 marcos hay <b>9 fallos</b> y con 4 marcos hay <b>10</b>. Es la <b>anomalía de Bélády</b> (<i>Bélády's anomaly</i>).</p><p>Pasa porque FIFO no mira el uso. Con 4 marcos, FIFO mantiene en memoria un conjunto de páginas que <b>no contiene</b> al que habría tenido con 3: las páginas que salen son otras, y justo las que el programa pide a continuación. Con LRU la anomalía no puede ocurrir. LRU es un <b>algoritmo de pila</b> (<i>stack algorithm</i>): el conjunto de páginas que guarda con <i>k</i> marcos siempre está <b>incluido</b> en el que guarda con <i>k</i> + 1. Más marcos solo agregan páginas, nunca cambian cuáles hay. Con LRU esa cadena da <b>10</b> fallos con 3 marcos y <b>8</b> con 4.</p></div><figure class="fig fig-comparacion" id="10-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 460" style="min-width:760px" role="img" aria-label="Gráfica de fallos de página según el número de marcos, de 1 a 7, sobre la cadena 1 2 3 4 1 2 5 1 2 3 4 5. FIFO: 12, 12, 9, 10, 5, 5, 5; sube de 9 a 10 al pasar de 3 a 4 marcos (la anomalía de Bélády). LRU: 12, 12, 10, 8, 5, 5, 5; nunca sube. Óptimo: 12, 9, 7, 6, 5, 5, 5." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s104-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s104-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s104-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s104-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s104-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA ANOMALÍA DE BÉLÁDY: CON FIFO, MÁS MARCOS PUEDEN DAR MÁS FALLOS</text>
+<line x1="100" y1="380" x2="700" y2="380" class="ln" style="stroke-width:1.6"/>
+<line x1="100" y1="60" x2="100" y2="380" class="ln" style="stroke-width:1.6"/>
+<text x="90" y="384" class="t t-s t-m" text-anchor="end">0</text>
+<line x1="100" y1="380" x2="700" y2="380" class="vida"/>
+<text x="90" y="332" class="t t-s t-m" text-anchor="end">2</text>
+<line x1="100" y1="328" x2="700" y2="328" class="vida"/>
+<text x="90" y="280" class="t t-s t-m" text-anchor="end">4</text>
+<line x1="100" y1="276" x2="700" y2="276" class="vida"/>
+<text x="90" y="228" class="t t-s t-m" text-anchor="end">6</text>
+<line x1="100" y1="224" x2="700" y2="224" class="vida"/>
+<text x="90" y="176" class="t t-s t-m" text-anchor="end">8</text>
+<line x1="100" y1="172" x2="700" y2="172" class="vida"/>
+<text x="90" y="124" class="t t-s t-m" text-anchor="end">10</text>
+<line x1="100" y1="120" x2="700" y2="120" class="vida"/>
+<text x="90" y="72" class="t t-s t-m" text-anchor="end">12</text>
+<line x1="100" y1="68" x2="700" y2="68" class="vida"/>
+<text x="110" y="400" class="t t-s t-b" text-anchor="middle">1</text>
+<text x="200" y="400" class="t t-s t-b" text-anchor="middle">2</text>
+<text x="290" y="400" class="t t-s t-b" text-anchor="middle">3</text>
+<text x="380" y="400" class="t t-s t-b" text-anchor="middle">4</text>
+<text x="470" y="400" class="t t-s t-b" text-anchor="middle">5</text>
+<text x="560" y="400" class="t t-s t-b" text-anchor="middle">6</text>
+<text x="650" y="400" class="t t-s t-b" text-anchor="middle">7</text>
+<text x="400" y="428" class="t t-s t-m" text-anchor="middle">número de marcos</text>
+<text x="40" y="50" class="t t-s t-m" text-anchor="start">fallos</text>
+<path d="M110 68 L200 146 L290 198 L380 224 L470 250 L560 250 L650 250" class="ln ln-d s-enl" style="stroke-width:2.2"/>
+<circle cx="110" cy="68" r="5" class="c-enl"/>
+<circle cx="200" cy="146" r="5" class="c-enl"/>
+<circle cx="290" cy="198" r="5" class="c-enl"/>
+<circle cx="380" cy="224" r="5" class="c-enl"/>
+<circle cx="470" cy="250" r="5" class="c-enl"/>
+<circle cx="560" cy="250" r="5" class="c-enl"/>
+<circle cx="650" cy="250" r="5" class="c-enl"/>
+<path d="M110 68 L200 68 L290 120 L380 172 L470 250 L560 250 L650 250" class="ln s-red" style="stroke-width:2.2"/>
+<circle cx="110" cy="68" r="5" class="c-red"/>
+<circle cx="200" cy="68" r="5" class="c-red"/>
+<circle cx="290" cy="120" r="5" class="c-red"/>
+<circle cx="380" cy="172" r="5" class="c-red"/>
+<circle cx="470" cy="250" r="5" class="c-red"/>
+<circle cx="560" cy="250" r="5" class="c-red"/>
+<circle cx="650" cy="250" r="5" class="c-red"/>
+<path d="M110 68 L200 68 L290 146 L380 120 L470 250 L560 250 L650 250" class="ln s-fis" style="stroke-width:2.2"/>
+<circle cx="110" cy="68" r="5" class="c-fis"/>
+<circle cx="200" cy="68" r="5" class="c-fis"/>
+<circle cx="290" cy="146" r="5" class="c-fis"/>
+<circle cx="380" cy="120" r="5" class="c-fis"/>
+<circle cx="470" cy="250" r="5" class="c-fis"/>
+<circle cx="560" cy="250" r="5" class="c-fis"/>
+<circle cx="650" cy="250" r="5" class="c-fis"/>
+<rect x="520" y="66" width="190" height="78" rx="6" class="caja"/>
+<line x1="534" y1="86" x2="566" y2="86" class="ln s-fis" style="stroke-width:2.2"/>
+<text x="576" y="90" class="t t-s t-b" text-anchor="start">FIFO</text>
+<line x1="534" y1="108" x2="566" y2="108" class="ln s-red" style="stroke-width:2.2"/>
+<text x="576" y="112" class="t t-s t-b" text-anchor="start">LRU</text>
+<line x1="534" y1="130" x2="566" y2="130" class="ln ln-d s-enl" style="stroke-width:2.2"/>
+<text x="576" y="134" class="t t-s t-b" text-anchor="start">Óptimo</text>
+<path d="M298 120 L376 112" class="ln s-fis" marker-end="url(#s104-fis)" style="stroke-width:1.4"/>
+<text x="286" y="80" class="t t-s t-b k-fis" text-anchor="start">FIFO: 9 fallos con 3 marcos,</text>
+<text x="286" y="94" class="t t-s t-b k-fis" text-anchor="start">10 con 4</text>
+<text x="600" y="190" class="t t-s t-b k-red" text-anchor="start">LRU: 10 → 8, baja</text>
+<text x="735" y="230" class="t t-s t-b" text-anchor="start">LRU no la sufre:</text>
+<text x="735" y="246" class="t t-s t-m" text-anchor="start">la lista de más usadas</text>
+<text x="735" y="262" class="t t-s t-m" text-anchor="start">con k marcos siempre</text>
+<text x="735" y="278" class="t t-s t-m" text-anchor="start">está dentro de la de</text>
+<text x="735" y="294" class="t t-s t-m" text-anchor="start">k + 1 marcos.</text>
+</svg></div><figcaption><b>Fallos según el número de marcos, con la cadena 1 2 3 4 1 2 5 1 2 3 4 5.</b> FIFO: 12, 12, 9, 10, 5, 5, 5; sube de 9 a 10 al pasar de 3 a 4 marcos. LRU: 12, 12, 10, 8, 5, 5, 5; nunca sube. El óptimo, en trazo punteado: 12, 9, 7, 6, 5, 5, 5. A partir de 5 marcos caben las cinco páginas distintas y solo fallan las cinco primeras cargas.</figcaption></figure><div class="lab" id="10-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Busca la anomalía de Bélády: con FIFO, sube de 3 a 4 marcos y mira subir los fallos</h3></div><p class="hint">Con la cadena de Bélády, usa «Subir de 3 a 4 marcos» y compara las barras de FIFO y LRU. Haz clic en las columnas para mirar otros números de marcos. Después usa «Buscar anomalías» sobre tu propia cadena: prueba con la del capítulo y verás que no tiene ninguna. La anomalía es rara en programas reales, pero demuestra que un algoritmo que no mira el uso puede portarse de una manera que contradice la intuición.</p><style>
+[id="10-lab-2"] .so10b-grf{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:end;height:190px;padding:8px 4px 0;border-bottom:1px solid var(--line)}
+[id="10-lab-2"] .so10b-col{display:grid;grid-template-rows:1fr auto;height:100%;gap:4px;cursor:pointer;border-radius:6px;padding:2px}
+[id="10-lab-2"] .so10b-col.sel{background:var(--accent-soft)}
+[id="10-lab-2"] .so10b-par{display:flex;align-items:flex-end;justify-content:center;gap:3px;height:100%}
+[id="10-lab-2"] .so10b-par i{display:block;width:42%;border-radius:3px 3px 0 0;position:relative;min-height:2px}
+[id="10-lab-2"] .so10b-par i b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font:600 .7rem var(--f-mono);color:var(--ink);white-space:nowrap}
+[id="10-lab-2"] .so10b-col span{font:600 .76rem var(--f-display);text-align:center;color:var(--muted)}
+[id="10-lab-2"] .so10b-ley{display:flex;gap:14px;flex-wrap:wrap;font:500 .82rem var(--f-display)}
+[id="10-lab-2"] .so10b-ley i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<div class="opciones">
+  <label>Cadena de referencias<input type="text" id="c10l2-ref" value="1 2 3 4 1 2 5 1 2 3 4 5" spellcheck="false" autocomplete="off" style="font:500 .95rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%"></label>
+</div>
+<div class="ctls"><div class="ctl"><label for="c10l2-n">Marcos de memoria</label><output id="c10l2-n-o"></output><input type="range" id="c10l2-n" min="1" max="7" step="1" value="3"></div></div>
+<div class="btns" role="group" aria-label="Acciones">
+  <button type="button" id="c10l2-sube">Subir de 3 a 4 marcos</button>
+  <button type="button" id="c10l2-busca">Buscar anomalías en la cadena</button>
+  <button type="button" id="c10l2-otra">Probar la cadena del capítulo 10</button>
+</div>
+<div class="so10b-grf" id="c10l2-grf" aria-hidden="true"></div>
+<div class="so10b-ley" aria-hidden="true"><span><i style="background:var(--c-fis)"></i>FIFO</span><span><i style="background:var(--c-red)"></i>LRU</span></div>
+<div class="readout texto" id="c10l2-out" aria-live="polite"></div></div></section>
+<section><h2>El algoritmo del reloj y sus variantes en sistemas reales</h2><div class="prose"><p>LRU es lo que se quiere y no se puede pagar. El hardware ofrece una pista barata: el bit <b>A</b> (<i>accessed</i> o <i>referenced</i>, el de referencia) de cada entrada, que la MMU pone en 1 cada vez que se usa la página. El núcleo lo lee y lo apaga cuando quiere. Con ese solo bit se aproxima LRU.</p><p>El <b>algoritmo del reloj</b> (<i>clock</i>, o de la segunda oportunidad, <i>second chance</i>) coloca los marcos en un círculo con una <b>manecilla</b>. Cuando hace falta una víctima, mira el marco al que apunta la manecilla: si su bit A vale 0, es la víctima; si vale 1, lo <b>baja a 0</b> («segunda oportunidad») y avanza. Una página que se vuelve a usar antes de que la manecilla dé la vuelta se salva, y una que nadie toca cae. Con la cadena del curso da <b>14 fallos</b> con 3 marcos y <b>9</b> con 4: casi lo de LRU, con un bit y una manecilla.</p></div><figure class="fig fig-esquema" id="10-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:800px" role="img" aria-label="Esquema del algoritmo del reloj con 3 marcos. Antes, al llegar la página 4: marco 0 con la página 2, marco 1 con la página 0 y marco 2 con la página 3, los tres con bit de referencia 1 y la manecilla en el marco 0. La manecilla barre: pone en 0 el bit del marco 0, del 1 y del 2, y vuelve al marco 0, que ahora tiene bit 0. Después: la página 4 ocupa el marco 0 con bit 1, los marcos 1 y 2 conservan sus páginas con bit 0 y la manecilla avanza al marco 1." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s105-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s105-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s105-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s105-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s105-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL RELOJ: LLEGA LA PÁGINA 4 Y TODOS LOS BITS ESTÁN EN 1</text>
+<text x="170" y="52" class="t t-s t-b" text-anchor="middle">antes: llega la página 4</text>
+<circle cx="170" cy="210" r="82" class="caja" style="fill:none"/>
+<rect x="118.0" y="103.0" width="104" height="50" rx="6" class="c-red"/>
+<text x="170.0" y="124.0" class="t t-s t-b" text-anchor="middle">marco 0: página 2</text>
+<text x="170.0" y="141.0" class="t t-s t-mono" text-anchor="middle">bit = 1</text>
+<rect x="189.0" y="226.0" width="104" height="50" rx="6" class="c-red"/>
+<text x="241.0" y="247.0" class="t t-s t-b" text-anchor="middle">marco 1: página 0</text>
+<text x="241.0" y="264.0" class="t t-s t-mono" text-anchor="middle">bit = 1</text>
+<rect x="47.0" y="226.0" width="104" height="50" rx="6" class="c-red"/>
+<text x="99.0" y="247.0" class="t t-s t-b" text-anchor="middle">marco 2: página 3</text>
+<text x="99.0" y="264.0" class="t t-s t-mono" text-anchor="middle">bit = 1</text>
+<line x1="170" y1="210" x2="170.0" y2="158.0" class="ln s-fis" marker-end="url(#s105-fis)" style="stroke-width:3"/>
+<circle cx="170" cy="210" r="6" class="c-fis"/>
+<text x="730" y="52" class="t t-s t-b" text-anchor="middle">después: la página 4 entró</text>
+<circle cx="730" cy="210" r="82" class="caja" style="fill:none"/>
+<rect x="678.0" y="103.0" width="104" height="50" rx="6" class="c-red"/>
+<text x="730.0" y="124.0" class="t t-s t-b" text-anchor="middle">marco 0: página 4</text>
+<text x="730.0" y="141.0" class="t t-s t-mono" text-anchor="middle">bit = 1</text>
+<rect x="749.0" y="226.0" width="104" height="50" rx="6" class="caja"/>
+<text x="801.0" y="247.0" class="t t-s t-b" text-anchor="middle">marco 1: página 0</text>
+<text x="801.0" y="264.0" class="t t-s t-mono" text-anchor="middle">bit = 0</text>
+<rect x="607.0" y="226.0" width="104" height="50" rx="6" class="caja"/>
+<text x="659.0" y="247.0" class="t t-s t-b" text-anchor="middle">marco 2: página 3</text>
+<text x="659.0" y="264.0" class="t t-s t-mono" text-anchor="middle">bit = 0</text>
+<line x1="730" y1="210" x2="775.0" y2="236.0" class="ln s-fis" marker-end="url(#s105-fis)" style="stroke-width:3"/>
+<circle cx="730" cy="210" r="6" class="c-fis"/>
+<rect x="330" y="120" width="240" height="180" rx="6" class="caja"/>
+<text x="450.0" y="169.0" class="t t-s t-b" text-anchor="middle">La manecilla barre</text>
+<text x="450.0" y="184.0" class="t t-s t-m" text-anchor="middle">marco 0: bit 1 → 0, sigue</text>
+<text x="450.0" y="199.0" class="t t-s t-m" text-anchor="middle">marco 1: bit 1 → 0, sigue</text>
+<text x="450.0" y="214.0" class="t t-s t-m" text-anchor="middle">marco 2: bit 1 → 0, sigue</text>
+<text x="450.0" y="229.0" class="t t-s t-m" text-anchor="middle">marco 0: bit 0 → víctima</text>
+<text x="450.0" y="244.0" class="t t-s t-m" text-anchor="middle">se carga la 4 con bit = 1</text>
+<text x="450.0" y="259.0" class="t t-s t-m" text-anchor="middle">y la manecilla pasa al marco 1</text>
+<line x1="262" y1="210" x2="328" y2="210" class="ln s-fis" marker-end="url(#s105-fis)" style="stroke-width:1.6"/>
+<line x1="572" y1="210" x2="638" y2="210" class="ln s-fis" marker-end="url(#s105-fis)" style="stroke-width:1.6"/>
+<text x="450" y="350" class="t t-s t-m" text-anchor="middle">un acierto solo pone el bit en 1 (lo hace el hardware, sin costo)</text>
+<text x="450" y="372" class="t t-s t-m" text-anchor="middle">un fallo avanza la manecilla hasta hallar un bit en 0</text>
+<text x="450" y="410" class="t t-s t-b" text-anchor="middle">con la cadena completa: 14 fallos con 3 marcos y 9 con 4</text>
+</svg></div><figcaption><b>El reloj cuando llega la página 4.</b> A la izquierda, los tres marcos con las páginas 2, 0 y 3, todos con bit 1, y la manecilla en el marco 0. La manecilla barre: baja el bit del marco 0, del 1 y del 2, y regresa al marco 0, que ya tiene bit 0: es la víctima. A la derecha, el resultado: la página 4 ocupa el marco 0 con bit 1, los marcos 1 y 2 quedaron con bit 0 y la manecilla pasó al marco 1.</figcaption></figure><div class="prose"><p>Hay variantes. El reloj <b>mejorado</b> (<i>enhanced second chance</i>) mira dos bits juntos, A y D, y prefiere víctimas que no se usaron y <b>no están sucias</b>, porque sacarlas no cuesta una escritura a disco. Los sistemas reales hacen lo mismo con más cuidado:</p><ul><li><b>Linux</b> mantiene listas de páginas <b>activas</b> e <b>inactivas</b> y mueve las páginas entre ellas según el bit A (una familia de ideas parecida al reloj), y un hilo del núcleo, <code>kswapd</code>, recupera memoria antes de que se acabe. Desde la versión 6.1 existe una variante con varias generaciones, llamada MGLRU (<i>multi-generational LRU</i>, LRU de varias generaciones).</li><li><b>Windows</b> da a cada proceso un <b>conjunto de trabajo</b> con un mínimo y un máximo, y recorta los de los procesos que más memoria tienen cuando escasea; las páginas recortadas pasan a listas de «espera» o «modificadas» y siguen recuperables sin ir al disco mientras no se reutilicen.</li><li><b>macOS</b> primero <b>comprime</b> páginas poco usadas dentro de la propia memoria y solo después las manda al disco.</li></ul></div><div class="ml"><b>En la práctica</b><p><b>Comprimir antes de escribir al disco.</b> Linux ofrece <code>zswap</code> y <code>zram</code>, y macOS comprime memoria por omisión: antes de mandar una página al disco, la comprimen y la dejan en un trozo reservado de la memoria. Descomprimir cuesta microsegundos y leer del disco, milisegundos, así que un equipo con poca memoria se siente mucho mejor. Por eso un portátil con muchas pestañas abiertas se arrastra solo cuando la compresión ya no alcanza y empieza a escribir y leer de verdad del disco.</p></div></section>
+<section><h2>El conjunto de trabajo, la hiperpaginación (<i>thrashing</i>) y el área de intercambio</h2><div class="prose"><p>Cada programa, en cada etapa, usa un puñado de páginas. En 1968, Peter Denning llamó <b>conjunto de trabajo</b> (<i>working set</i>) al grupo de páginas que un proceso usó en sus últimas referencias. Mientras todos los conjuntos de trabajo quepan en memoria, los fallos son pocos. Si <b>no caben</b>, cada proceso expulsa páginas que otro necesita enseguida: todos fallan sin parar y la CPU (<i>Central Processing Unit</i>, unidad central de procesamiento) pasa casi todo el tiempo esperando al disco. Es la <b>hiperpaginación</b> (<i>thrashing</i>), y es peor de lo que parece, porque al ver la CPU desocupada un planificador ingenuo <b>admite más procesos</b>, que empeoran la situación.</p><p>Con el modelo del laboratorio (14 marcos para procesos, conjuntos de 3 marcos, cada proceso usa la CPU el 40 % del tiempo si no espera): la utilización sube con cada proceso, de 37,0 % a 60,4 %, 75,0 % y <b>84,3 % con 4 procesos</b>, porque 4 × 3 = 12 marcos caben. Con un quinto proceso, los conjuntos suman 15 y no caben en 14: la utilización <b>cae a 36,3 %</b>, con seis a 5,8 %, y sigue hasta menos de 2 %. La solución no es más procesos sino <b>menos</b>: suspender uno y mandar todas sus páginas al disco. Un sistema real vigila la frecuencia de fallos de cada proceso (el esquema de «frecuencia de fallos de página», <i>PFF</i>) y, si no hay salida, el núcleo mata un proceso para liberar memoria; en Linux, el «asesino por falta de memoria» (<i>OOM killer</i>, de <i>out of memory</i>).</p></div><figure class="fig fig-comparacion" id="10-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 450" style="min-width:760px" role="img" aria-label="Barras de utilización de la CPU según el número de procesos de 1 a 12, con 14 marcos de usuario y un conjunto de trabajo de 3 marcos por proceso. La utilización sube con cada proceso: 37,0 %, 60,4 %, 75,0 % y 84,3 % con 4 procesos, que es el máximo porque 4 por 3 son 12 marcos y caben. Con 5 procesos cae a 36,3 %, con 6 a 5,8 %, y luego se queda por debajo de 4 %: es la hiperpaginación." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s106-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s106-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s106-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s106-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s106-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">HIPERPAGINACIÓN: MÁS PROCESOS, MENOS TRABAJO ÚTIL</text>
+<line x1="80" y1="360" x2="760" y2="360" class="ln" style="stroke-width:1.6"/>
+<line x1="80" y1="60" x2="80" y2="360" class="ln" style="stroke-width:1.6"/>
+<text x="70" y="364.0" class="t t-s t-m" text-anchor="end">0 %</text>
+<line x1="80" y1="360.0" x2="760" y2="360.0" class="vida"/>
+<text x="70" y="291.5" class="t t-s t-m" text-anchor="end">25 %</text>
+<line x1="80" y1="287.5" x2="760" y2="287.5" class="vida"/>
+<text x="70" y="219.0" class="t t-s t-m" text-anchor="end">50 %</text>
+<line x1="80" y1="215.0" x2="760" y2="215.0" class="vida"/>
+<text x="70" y="146.5" class="t t-s t-m" text-anchor="end">75 %</text>
+<line x1="80" y1="142.5" x2="760" y2="142.5" class="vida"/>
+<text x="70" y="74.0" class="t t-s t-m" text-anchor="end">100 %</text>
+<line x1="80" y1="70.0" x2="760" y2="70.0" class="vida"/>
+<rect x="92" y="252.7" width="40" height="107.30000000000001" rx="3" class="c-red"/>
+<text x="112" y="246.7" class="t t-xs t-b t-mono" text-anchor="middle">37,0</text>
+<text x="112" y="378" class="t t-s t-b" text-anchor="middle">1</text>
+<rect x="147" y="184.84" width="40" height="175.16" rx="3" class="c-red"/>
+<text x="167" y="178.84" class="t t-xs t-b t-mono" text-anchor="middle">60,4</text>
+<text x="167" y="378" class="t t-s t-b" text-anchor="middle">2</text>
+<rect x="202" y="142.5" width="40" height="217.5" rx="3" class="c-red"/>
+<text x="222" y="136.5" class="t t-xs t-b t-mono" text-anchor="middle">75,0</text>
+<text x="222" y="378" class="t t-s t-b" text-anchor="middle">3</text>
+<rect x="257" y="115.53000000000003" width="40" height="244.46999999999997" rx="3" class="c-red"/>
+<text x="277" y="109.53000000000003" class="t t-xs t-b t-mono" text-anchor="middle">84,3</text>
+<text x="277" y="378" class="t t-s t-b" text-anchor="middle">4</text>
+<rect x="312" y="254.73000000000002" width="40" height="105.26999999999998" rx="3" class="c-fis"/>
+<text x="332" y="248.73000000000002" class="t t-xs t-b t-mono" text-anchor="middle">36,3</text>
+<text x="332" y="378" class="t t-s t-b" text-anchor="middle">5</text>
+<rect x="367" y="343.18" width="40" height="16.819999999999993" rx="3" class="c-fis"/>
+<text x="387" y="337.18" class="t t-xs t-b t-mono" text-anchor="middle">5,8</text>
+<text x="387" y="378" class="t t-s t-b" text-anchor="middle">6</text>
+<rect x="422" y="351.01" width="40" height="8.990000000000009" rx="3" class="c-fis"/>
+<text x="442" y="345.01" class="t t-xs t-b t-mono" text-anchor="middle">3,1</text>
+<text x="442" y="378" class="t t-s t-b" text-anchor="middle">7</text>
+<rect x="477" y="353.33" width="40" height="6.670000000000016" rx="3" class="c-fis"/>
+<text x="497" y="347.33" class="t t-xs t-b t-mono" text-anchor="middle">2,3</text>
+<text x="497" y="378" class="t t-s t-b" text-anchor="middle">8</text>
+<rect x="532" y="354.49" width="40" height="5.509999999999991" rx="3" class="c-fis"/>
+<text x="552" y="348.49" class="t t-xs t-b t-mono" text-anchor="middle">1,9</text>
+<text x="552" y="378" class="t t-s t-b" text-anchor="middle">9</text>
+<rect x="587" y="355.07" width="40" height="4.930000000000007" rx="3" class="c-fis"/>
+<text x="607" y="349.07" class="t t-xs t-b t-mono" text-anchor="middle">1,7</text>
+<text x="607" y="378" class="t t-s t-b" text-anchor="middle">10</text>
+<rect x="642" y="355.36" width="40" height="4.639999999999986" rx="3" class="c-fis"/>
+<text x="662" y="349.36" class="t t-xs t-b t-mono" text-anchor="middle">1,6</text>
+<text x="662" y="378" class="t t-s t-b" text-anchor="middle">11</text>
+<rect x="697" y="355.36" width="40" height="4.639999999999986" rx="3" class="c-fis"/>
+<text x="717" y="349.36" class="t t-xs t-b t-mono" text-anchor="middle">1,6</text>
+<text x="717" y="378" class="t t-s t-b" text-anchor="middle">12</text>
+<text x="420" y="402" class="t t-s t-m" text-anchor="middle">procesos en memoria</text>
+<text x="40" y="50" class="t t-s t-m" text-anchor="start">CPU ocupada</text>
+<text x="250" y="76" class="t t-s t-b k-red" text-anchor="middle">caben: 4 × 3 = 12 de 14 marcos</text>
+<path d="M300 84 L282 100" class="ln s-red" marker-end="url(#s106-red)" style="stroke-width:1.4"/>
+<text x="600" y="120" class="t t-s t-b k-fis" text-anchor="start">no caben: cada proceso</text>
+<text x="600" y="136" class="t t-s t-b k-fis" text-anchor="start">pierde parte de su conjunto</text>
+<text x="600" y="152" class="t t-s t-b k-fis" text-anchor="start">de trabajo y espera al disco</text>
+<text x="450" y="430" class="t t-s t-m" text-anchor="middle">modelo del laboratorio: 14 marcos, 3 por proceso, cada proceso usa la CPU el 40 % del tiempo, disco de 8 ms</text>
+</svg></div><figcaption><b>La CPU ocupada según los procesos en memoria.</b> Barras para 1 a 12 procesos: 37,0 %, 60,4 %, 75,0 %, 84,3 %, 36,3 %, 5,8 %, 3,1 %, 2,3 %, 1,9 %, 1,7 %, 1,6 % y 1,6 %. Las cuatro primeras (azul) caben en los 14 marcos; de la quinta en adelante (naranja) los conjuntos de trabajo no caben y el sistema entra en hiperpaginación.</figcaption></figure><div class="lab" id="10-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Hiperpaginación: agrega procesos hasta que la CPU se queda esperando al disco</h3></div><p class="hint">Sube de a un proceso con el conjunto de trabajo en 3 y 14 marcos: la utilización sube hasta 4 procesos y se desploma con el quinto. Agranda la memoria a 24 marcos y mira cómo el pico se mueve a 8 procesos. Baja el tiempo de disco de 8 ms a 1 ms (como una unidad de estado sólido, SSD, <i>solid-state drive</i>) y mira que el desplome se suaviza, pero no desaparece.</p><style>
+[id="10-lab-3"] .so10c-grf{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:200px;padding:14px 2px 0;border-bottom:1px solid var(--line)}
+[id="10-lab-3"] .so10c-col{display:grid;grid-template-rows:1fr auto;height:100%;gap:4px;border-radius:6px;padding:2px;cursor:pointer}
+[id="10-lab-3"] .so10c-col.sel{background:var(--accent-soft)}
+[id="10-lab-3"] .so10c-b{display:flex;align-items:flex-end;height:100%}
+[id="10-lab-3"] .so10c-b i{display:block;width:100%;border-radius:3px 3px 0 0;position:relative;min-height:2px}
+[id="10-lab-3"] .so10c-b i b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font:600 .62rem var(--f-mono);white-space:nowrap}
+[id="10-lab-3"] .so10c-col span{font:600 .74rem var(--f-display);text-align:center;color:var(--muted)}
+@media (max-width:520px){[id="10-lab-3"] .so10c-b i b{font-size:.5rem}}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="c10l3-n">Procesos en memoria</label><output id="c10l3-n-o"></output><input type="range" id="c10l3-n" min="1" max="12" step="1" value="4"></div>
+  <div class="ctl"><label for="c10l3-w">Conjunto de trabajo de cada proceso</label><output id="c10l3-w-o"></output><input type="range" id="c10l3-w" min="1" max="6" step="1" value="3"></div>
+  <div class="ctl"><label for="c10l3-m">Marcos para procesos de usuario</label><output id="c10l3-m-o"></output><input type="range" id="c10l3-m" min="6" max="40" step="1" value="14"></div>
+  <div class="ctl"><label for="c10l3-d">Tiempo de una lectura de disco</label><output id="c10l3-d-o"></output><input type="range" id="c10l3-d" min="1" max="20" step="1" value="8"></div>
+</div>
+<div class="so10c-grf" id="c10l3-grf" aria-hidden="true"></div>
+<p class="hint">Modelo: cada proceso usa la CPU el 40 % del tiempo si no espera al disco; una referencia dura 100 ns; la probabilidad de fallo es 0,000001 más 0,01 × (1 − f)², con f la fracción del conjunto de trabajo que cabe. La utilización es 1 − (1 − b)ⁿ, con b la fracción de CPU que logra cada proceso.</p>
+<div class="readout texto" id="c10l3-out" aria-live="polite"></div></div><div class="prose"><p>¿Dónde van las páginas que salen? Al área de intercambio: una partición o un archivo del disco reservado para eso (<code>swap</code> en Linux, <code>pagefile.sys</code> en Windows, archivos <code>swapfile</code> en macOS). Solo guarda páginas que no tienen otro respaldo. Las del texto de un programa no se escriben allí: si hace falta el marco, se <b>descartan</b>, porque se pueden volver a leer del ejecutable. Las de datos modificados sí necesitan intercambio.</p></div></section>
+<section><h2><i>Copy-on-write</i>: por qué <code>fork</code> es barato</h2><div class="prose"><p>Del <a href="03-procesos.html">capítulo 3</a> quedó una pregunta: <code>fork</code> crea un hijo con una copia exacta de la memoria del padre, y un proceso de varios gigabytes se «copia» en microsegundos. No se copia nada. Con <b>copiar al escribir</b> (<i>copy-on-write</i>, COW), el núcleo copia solo la <b>tabla de páginas</b>: las dos tablas apuntan a los mismos marcos, y todas las páginas que se podían escribir se marcan como <b>solo lectura</b> con una marca COW, más un contador de cuántas tablas usan cada marco.</p><p>Mientras los dos solo lean, comparten todo. Cuando uno <b>escribe</b>, la MMU ve que la página es de solo lectura y lanza un fallo de protección. El núcleo reconoce la marca COW, <b>copia ese único marco</b> a uno libre, apunta la tabla del que escribió a la copia con permiso de escritura, baja el contador y regresa. Solo se copia lo que de verdad cambia. Y el caso más común, <code>fork</code> seguido de <code>exec</code>, <b>no copia nada</b>: el hijo tira su memoria enseguida.</p></div><figure class="fig fig-flujo" id="10-diagrama-7"><div class="lienzo"><svg viewBox="0 0 900 560" style="min-width:780px" role="img" aria-label="Diagrama de secuencia de fork con copy-on-write. Participantes: padre, hijo, núcleo y la memoria física. 1, el padre llama a fork. 2, el núcleo copia solo la tabla de páginas, no los datos: ambas tablas apuntan a los mismos marcos y todas las páginas escribibles pasan a solo lectura con la marca COW; el contador del marco 9 vale 2. 3, el hijo escribe en la página 1. 4, la MMU lanza un fallo de protección. 5, el núcleo ve la marca COW, copia el marco 9 al marco 10, apunta la tabla del hijo al marco 10 con escritura, y baja el contador de 9 a 1. 6, el hijo repite la escritura y funciona; el padre sigue con el marco 9." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s107-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s107-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s107-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s107-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s107-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">FORK CON COPY-ON-WRITE: SE COPIA SOLO LO QUE SE ESCRIBE</text>
+<rect x="15.0" y="40" width="130" height="44" rx="6" class="c-apl"/>
+<text x="80" y="59" class="t t-s t-b" text-anchor="middle">Padre</text>
+<text x="80" y="75" class="t t-xs t-m" text-anchor="middle">PID 3</text>
+<line x1="80" y1="84" x2="80" y2="540" class="vida"/>
+<rect x="175.0" y="40" width="130" height="44" rx="6" class="c-enl"/>
+<text x="240" y="59" class="t t-s t-b" text-anchor="middle">Hijo</text>
+<text x="240" y="75" class="t t-xs t-m" text-anchor="middle">PID 4</text>
+<line x1="240" y1="84" x2="240" y2="540" class="vida"/>
+<rect x="395.0" y="40" width="130" height="44" rx="6" class="c-red"/>
+<text x="460" y="59" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="460" y="75" class="t t-xs t-m" text-anchor="middle">modo S</text>
+<line x1="460" y1="84" x2="460" y2="540" class="vida"/>
+<rect x="595.0" y="40" width="130" height="44" rx="6" class="c-fis"/>
+<text x="660" y="59" class="t t-s t-b" text-anchor="middle">Memoria</text>
+<text x="660" y="75" class="t t-xs t-m" text-anchor="middle">marcos 9 y 10</text>
+<line x1="660" y1="84" x2="660" y2="540" class="vida"/>
+<line x1="84" y1="116" x2="456" y2="116" class="ln s-apl" marker-end="url(#s107-apl)" style="stroke-width:1.6"/>
+<text x="270" y="108" class="t t-s t-b k-apl" text-anchor="middle">① fork()</text>
+<text x="460" y="160" class="t t-s t-b k-red" text-anchor="middle">② copia la TABLA, no los datos</text>
+<text x="460" y="178" class="t t-s t-m" text-anchor="middle">marco 9: contador 2; páginas RW → R + COW</text>
+<line x1="456" y1="216" x2="244" y2="216" class="ln s-red" marker-end="url(#s107-red)" style="stroke-width:1.6"/>
+<text x="350" y="208" class="t t-s t-m" text-anchor="middle">fork devuelve 0 al hijo</text>
+<line x1="244" y1="262" x2="656" y2="262" class="ln s-enl" marker-end="url(#s107-enl)" style="stroke-width:1.6"/>
+<text x="450" y="254" class="t t-s t-b k-enl" text-anchor="middle">③ el hijo escribe en 0x1000 (página 1 → marco 9)</text>
+<text x="450" y="290" class="t t-s t-b k-fis" text-anchor="middle">④ la MMU ve W = 0: fallo de protección</text>
+<line x1="244" y1="316" x2="456" y2="316" class="ln s-fis" marker-end="url(#s107-fis)" style="stroke-width:1.6"/>
+<text x="350" y="308" class="t t-s t-m" text-anchor="middle">excepción</text>
+<line x1="464" y1="360" x2="656" y2="360" class="ln s-red" marker-end="url(#s107-red)" style="stroke-width:1.6"/>
+<text x="560" y="352" class="t t-s t-b k-red" text-anchor="middle">⑤ copia el marco 9</text>
+<text x="560" y="376" class="t t-s t-mono" text-anchor="middle">en el marco 10 (libre)</text>
+<text x="460" y="414" class="t t-s t-b k-red" text-anchor="middle">tabla del hijo: página 1 → marco 10, RW</text>
+<text x="460" y="432" class="t t-s t-m" text-anchor="middle">contador del marco 9: 2 → 1</text>
+<line x1="456" y1="468" x2="244" y2="468" class="ln s-red" marker-end="url(#s107-red)" style="stroke-width:1.6"/>
+<text x="350" y="460" class="t t-s t-b k-red" text-anchor="middle">sret: repite la escritura</text>
+<text x="240" y="504" class="t t-s t-b k-enl" text-anchor="middle">⑥ la escritura ahora funciona</text>
+<text x="80" y="528" class="t t-s t-m" text-anchor="middle">el padre sigue con el marco 9</text>
+<rect x="780" y="100" width="10" height="100" rx="3" class="c-red"/>
+<text x="798" y="148.0" class="t t-s t-b" text-anchor="start">fork barato</text>
+<text x="798" y="163.0" class="t t-xs t-m" text-anchor="start">solo la tabla</text>
+<rect x="780" y="240" width="10" height="90" rx="3" class="c-fis"/>
+<text x="798" y="283.0" class="t t-s t-b" text-anchor="start">primera escritura</text>
+<text x="798" y="298.0" class="t t-xs t-m" text-anchor="start">fallo, una copia</text>
+<rect x="780" y="340" width="10" height="150" rx="3" class="c-red"/>
+<text x="798" y="413.0" class="t t-s t-b" text-anchor="start">copia</text>
+<text x="798" y="428.0" class="t t-xs t-m" text-anchor="start">4 KiB, solo ahora</text>
+</svg></div><figcaption><b><code>fork</code> con copy-on-write.</b> El padre llama a <code>fork</code>; el núcleo copia solo la tabla, marca las páginas de escritura como de solo lectura con COW, y el marco 9 queda con contador 2. El hijo escribe en la página 1 (0x1000): la MMU lanza un fallo de protección, el núcleo copia el marco 9 al marco 10 (libre), apunta la tabla del hijo al marco 10 con escritura y baja el contador del 9 a 1. El hijo repite la escritura y funciona; el padre sigue con el marco 9.</figcaption></figure><div class="caso"><b>Un caso real</b><p>Algunos almacenes de datos en memoria guardan una copia en disco haciendo <code>fork</code>: el hijo, que ve la memoria <b>congelada</b> en el instante del <code>fork</code> gracias a COW, escribe el archivo, mientras el padre sigue atendiendo peticiones. La instantánea es barata al inicio. Pero cada página que el padre modifica mientras el hijo trabaja se <b>copia</b>, y con muchas escrituras la memoria puede acercarse al doble. Los administradores lo tienen que prever, y es una razón más para entender qué hay detrás de <code>fork</code>.</p></div></section>
+<section><h2>Archivos mapeados en memoria con <code>mmap</code></h2><div class="prose"><p>La misma maquinaria sirve para leer archivos. La llamada <b><code>mmap</code></b> (<i>memory map</i>) le pide al núcleo que una región del espacio de direcciones <b>sea</b> un archivo: las páginas se arman con V = 0 y, al tocarlas, un fallo mayor trae el bloque correspondiente. El programa lo lee con un <code>lw</code> cualquiera, como un arreglo; no hay <code>read</code> ni copias entre búferes. Cuando el mapa es compartido y se escribe, las páginas sucias vuelven al archivo. En Windows hace lo mismo <code>CreateFileMapping</code> con <code>MapViewOfFile</code>.</p><p>El núcleo lo usa para cargar ejecutables y bibliotecas dinámicas: cada biblioteca es un <code>mmap</code> del archivo, y por eso el mismo texto se comparte entre procesos, como vimos en el capítulo 9. También hay mapas <b>anónimos</b>, sin archivo, que dan páginas a cero: es lo que usan los asignadores de memoria como <code>malloc</code> para los bloques grandes (en glibc, la biblioteca de C de Linux, a partir de 128 KiB por omisión).</p><p>El sistema de juguete gana en este capítulo tres cosas. La <b>paginación bajo demanda</b> (el cargador deja las 16 entradas inválidas y el manejador de fallos las completa), el <b>reemplazo con el reloj</b> sobre los 14 marcos de procesos, con una entrada de tabla que crece de 1 a 2 bytes para alojar los bits <b>A</b>, <b>D</b> y <b>COW</b>, y la llamada al sistema <b>16, <code>mmap</code></b>, que por ahora solo crea regiones anónimas; los archivos llegan en el <a href="11-sistemas-de-archivos.html">capítulo 11</a>, junto con <code>open</code>. El área de intercambio es una zona del disco separada de la que usa el sistema de archivos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Cuenta los fallos de página de un comando</h3></div><p>Vas a medir cuántos fallos de página produce un comando corto, y comparar dos corridas seguidas. Son comandos de solo lectura. En Windows no hay <code>time -v</code>: el campo <code>PageFaults</code> de WMI (<i>Windows Management Instrumentation</i>) cuenta los fallos del proceso, y el Administrador de tareas tiene la columna «Errores de página» en la pestaña Detalles.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>(Get-CimInstance Win32_Process -Filter "ProcessId=$PID").PageFaults</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>$x = 1..2000000 | ForEach-Object { $_ }</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>(Get-CimInstance Win32_Process -Filter "ProcessId=$PID").PageFaults</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>/usr/bin/time -l python3 -c "print(sum(range(10**6)))"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>/usr/bin/time -l python3 -c "print(sum(range(10**6)))"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-c"># (si «time» no existe: instala el paquete «time»)</div><div class="cmd-l"><code>/usr/bin/time -v python3 -c "print(sum(range(10**6)))"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>/usr/bin/time -v python3 -c "print(sum(range(10**6)))"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En Linux, mira las líneas «Major (requiring I/O) page faults» y «Minor (reclaiming a frame) page faults». En macOS, «page faults» y «page reclaims» son los mayores y los menores.</span></li><li><span>Compara la primera corrida con la segunda. En Windows, compara las dos cifras: la diferencia son los fallos que causó llenar la lista de dos millones de números.</span></li></ol><p><b>Qué observar:</b> que los fallos menores son miles y los mayores casi cero, sobre todo en la segunda corrida: el ejecutable y el intérprete ya están en la caché de archivos, así que solo hay que armar tablas. La primera vez, o con un programa que no se usó hace tiempo, los mayores son más. En Windows, cada página nueva que toca el programa cuenta un fallo, y llenar una lista de dos millones de enteros toca decenas de miles de páginas.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La memoria física es una <b>caché de la memoria virtual</b>: las páginas viven en el disco y se traen a un marco <b>cuando se tocan</b>, con un <b>fallo de página</b> que el hardware lanza y el núcleo resuelve, y la instrucción que falló se <b>repite</b>. Cuando la memoria se llena, el <b>algoritmo de reemplazo</b> elige la víctima: el óptimo de Bélády es el piso imposible, FIFO ignora el uso y hasta puede empeorar con más marcos (la anomalía de Bélády), y <b>LRU aproximado con el reloj</b>, un bit de referencia y una manecilla, es lo que usan los sistemas reales. Si los conjuntos de trabajo no caben, llega la <b>hiperpaginación</b>. Y la misma maquinaria da <b>copy-on-write</b> (un <code>fork</code> barato) y <code>mmap</code> (archivos como arreglos).</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Con 100 ns por acceso a memoria y 8 ms por fallo, ¿cuál es el tiempo efectivo si falla 1 de cada 1.000 accesos?</summary><p>100 × 0,999 + 8.000.000 × 0,001 = 8.099,9 ns, unos 8,1 µs: 81 veces más lento que sin fallos.</p></details><details><summary>Con la cadena del curso y 3 marcos, ¿cuántos fallos dan FIFO, óptimo, LRU y reloj?</summary><p>15, 9, 12 y 14. Con 4 marcos: 10, 8, 8 y 9.</p></details><details><summary>¿Por qué el óptimo no se puede implementar, y para qué sirve entonces?</summary><p>Porque necesita conocer qué páginas se usarán en el futuro. Sirve de regla de comparación: ningún algoritmo puede dar menos fallos, así que mide qué tan cerca está cada uno.</p></details><details><summary>Con FIFO y la cadena 1 2 3 4 1 2 5 1 2 3 4 5, ¿qué pasa al pasar de 3 a 4 marcos, y por qué LRU no lo sufre?</summary><p>Los fallos suben de 9 a 10 (anomalía de Bélády). LRU es un algoritmo de pila: las páginas que guarda con k marcos siempre están entre las que guarda con k + 1.</p></details><details><summary>En el reloj, ¿qué hace la manecilla cuando todos los bits valen 1?</summary><p>Los baja uno por uno a 0 hasta dar la vuelta completa y volver al primero, que ahora vale 0 y es la víctima; carga allí la página nueva con bit 1 y avanza.</p></details><details><summary>¿Por qué <code>fork</code> es barato en un proceso de varios gigabytes?</summary><p>Porque con copy-on-write solo se copia la tabla de páginas: los marcos se comparten como solo lectura y cada marco se copia únicamente cuando alguien escribe en él.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la prelectura (<i>readahead</i>) y cómo reduce los fallos mayores en accesos secuenciales?<small>Pista: busca «Linux readahead page cache sequential».</small></li><li>¿Cómo decide el núcleo de Linux qué proceso matar con el <i>OOM killer</i>?<small>Pista: busca «Linux oom_score oom_score_adj».</small></li><li>¿Qué son los algoritmos 2Q, ARC (<i>Adaptive Replacement Cache</i>) y LRU-K (LRU con las últimas <i>K</i> referencias), y en qué se parecen al reloj?<small>Pista: busca «ARC adaptive replacement cache IBM».</small></li><li>¿Qué cambia en el reemplazo de páginas cuando el disco es de estado sólido y no uno giratorio?<small>Pista: busca «swap on SSD wear write amplification».</small></li><li>¿Para qué sirve <code>madvise</code> y cómo puede un programa darle pistas al núcleo sobre cómo usará su memoria (acceso secuencial, páginas que ya no necesita)?<small>Pista: busca «madvise MADV_SEQUENTIAL MADV_DONTNEED».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Beyond Physical Memory: Mechanisms» <small>fallos de página y área de intercambio, en inglés</small></a><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Beyond Physical Memory: Policies» <small>óptimo, FIFO, LRU, aproximaciones con el reloj e hiperpaginación, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/B%C3%A9l%C3%A1dy%27s_anomaly" target="_blank" rel="noopener">Wikipedia: «Bélády's anomaly» <small>la anomalía, con la cadena clásica y las referencias al artículo original de 1969, en inglés</small></a><a class="vid" href="https://denninginstitute.com/pjd/PUBS/WSModel_1968.pdf" target="_blank" rel="noopener">Denning, «The working set model for program behavior» (1968) <small>el origen del conjunto de trabajo, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man2/mmap.2.html" target="_blank" rel="noopener">Manual de Linux: <code>mmap(2)</code> <small>la llamada al sistema que une archivos y memoria, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="10-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const NOM={fifo:'FIFO',opt:'el óptimo',lru:'LRU',reloj:'el reloj'};
+function correr(alg,R,n){
+  let fr=[],ult=[],bit=[],ptr=0,mano=0,f=0;const pasos=[];
+  for(let i=0;i<R.length;i++){
+    const x=R[i];let k=fr.indexOf(x);
+    if(k>=0){
+      ult[k]=i;bit[k]=1;
+      pasos.push({x:x,fr:fr.slice(),bit:bit.slice(),f:false,nuevo:-1,mano:mano});continue;
+    }
+    f++;let v=-1;
+    if(fr.length<n){fr.push(x);ult.push(i);bit.push(1);v=fr.length-1;if(alg==='reloj')mano=fr.length%n;}
+    else if(alg==='fifo'){v=ptr;ptr=(ptr+1)%n;fr[v]=x;ult[v]=i;}
+    else if(alg==='lru'){v=0;for(let j=1;j<n;j++)if(ult[j]<ult[v])v=j;fr[v]=x;ult[v]=i;}
+    else if(alg==='opt'){let lej=-1;for(let j=0;j<n;j++){let p=R.indexOf(fr[j],i+1);if(p<0)p=1e9;if(p>lej){lej=p;v=j;}}fr[v]=x;ult[v]=i;}
+    else{while(bit[mano]===1){bit[mano]=0;mano=(mano+1)%n;}v=mano;fr[v]=x;bit[v]=1;mano=(mano+1)%n;}
+    pasos.push({x:x,fr:fr.slice(),bit:bit.slice(),f:true,nuevo:v,mano:mano});
+  }
+  return {f:f,pasos:pasos};
+}
+function leer(){return $('#c10l1-ref').value.trim().split(/\s+/).filter(s=>s!=='').map(Number);}
+function calc(){
+  const R=leer();const n=+$('#c10l1-n').value,alg=$('#c10l1-alg').value;
+  $('#c10l1-n-o').textContent=n+' marcos';
+  if(!R.length||R.some(x=>!Number.isInteger(x)||x<0||x>99)||R.length>40){
+    $('#c10l1-out').innerHTML='<span>Escribe entre 1 y 40 números enteros del 0 al 99 separados por espacios, por ejemplo <b>7 0 1 2 0 3</b>.</span>';return;}
+  const r=correr(alg,R,n);
+  let h='<tr><th>referencia</th>'+R.map(x=>'<td class="ref">'+x+'</td>').join('')+'</tr>';
+  for(let m=0;m<n;m++){
+    h+='<tr><th>marco '+m+'</th>';
+    r.pasos.forEach(p=>{const v=p.fr[m];
+      if(v===undefined){h+='<td></td>';return;}
+      h+='<td'+(p.nuevo===m?' class="n"':'')+'>'+v+(alg==='reloj'?'<small>bit '+p.bit[m]+'</small>':'')+'</td>';});
+    h+='</tr>';
+  }
+  h+='<tr><th>¿fallo?</th>'+r.pasos.map(p=>'<td class="f">'+(p.f?'F':'')+'</td>').join('')+'</tr>';
+  $('#c10l1-tab').innerHTML=h;
+  const tot={};['fifo','opt','lru','reloj'].forEach(a=>tot[a]=correr(a,R,n).f);
+  $('#c10l1-comp').innerHTML=['fifo','opt','lru','reloj'].map(a=>'<div class="'+(a===alg?'sel':'')+'"><span>'+NOM[a]+'</span><b>'+tot[a]+'</b><span>fallos</span></div>').join('');
+  const tasa=Math.round(r.f/R.length*100);
+  let m='Con '+NOM[alg]+' y '+n+' marco'+(n>1?'s':'')+': <b>'+r.f+' fallos</b> en '+R.length+' referencias ('+tasa+' %). ';
+  const dist=new Set(R).size;
+  if(n>=dist)m+='Hay '+dist+' páginas distintas y '+n+' marcos: solo fallan las primeras cargas, sin importar el algoritmo. ';
+  else{
+    if(tot.opt===r.f&&alg!=='opt')m+='Igualó al óptimo en esta cadena. ';
+    else if(alg!=='opt')m+='El óptimo, que conoce el futuro, daría '+tot.opt+'. ';
+    if(tot.fifo<tot.lru)m+='Aquí FIFO le gana a LRU: LRU supone que lo usado hace poco se volverá a usar, y esta cadena (un ciclo más largo que la memoria) lo contradice. ';
+  }
+  $('#c10l1-out').innerHTML='<span>'+m+'</span>';
+}
+$('#c10l1-ref').addEventListener('input',calc);$('#c10l1-alg').addEventListener('change',calc);$('#c10l1-n').addEventListener('input',calc);
+raiz.querySelectorAll('[data-r]').forEach(b=>b.addEventListener('click',()=>{$('#c10l1-ref').value=b.dataset.r;calc();}));
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="10-lab-2"]');
+const $=s=>raiz.querySelector(s);
+function fifo(R,n){const fr=[];let p=0,f=0;for(const x of R){if(fr.indexOf(x)>=0)continue;f++;if(fr.length<n)fr.push(x);else{fr[p]=x;p=(p+1)%n;}}return f;}
+function lru(R,n){const fr=[];let f=0;for(const x of R){const k=fr.indexOf(x);if(k>=0){fr.splice(k,1);fr.push(x);continue;}f++;if(fr.length>=n)fr.shift();fr.push(x);}return f;}
+function leer(){return $('#c10l2-ref').value.trim().split(/\s+/).filter(s=>s!=='').map(Number);}
+function valida(R){return R.length&&R.length<=60&&R.every(x=>Number.isInteger(x)&&x>=0&&x<=99);}
+function calc(msg){
+  const R=leer(),n=+$('#c10l2-n').value;
+  $('#c10l2-n-o').textContent=n+' marcos';
+  if(!valida(R)){$('#c10l2-out').innerHTML='<span>Escribe entre 1 y 60 números enteros del 0 al 99 separados por espacios.</span>';return;}
+  const F=[],L=[];for(let k=1;k<=7;k++){F.push(fifo(R,k));L.push(lru(R,k));}
+  const mx=Math.max.apply(null,F.concat(L),1);
+  $('#c10l2-grf').innerHTML=F.map((v,i)=>'<div class="so10b-col'+(i+1===n?' sel':'')+'" data-k="'+(i+1)+'"><div class="so10b-par"><i style="height:'+(v/mx*100)+'%;background:var(--c-fis)"><b>'+v+'</b></i><i style="height:'+(L[i]/mx*100)+'%;background:var(--c-red)"><b>'+L[i]+'</b></i></div><span>'+(i+1)+' marco'+(i?'s':'')+'</span></div>').join('');
+  $('#c10l2-grf').querySelectorAll('.so10b-col').forEach(c=>c.addEventListener('click',()=>{$('#c10l2-n').value=c.dataset.k;calc();}));
+  let m=msg||'';
+  m+='Con '+n+' marco'+(n>1?'s':'')+': FIFO <b>'+F[n-1]+'</b> fallos, LRU <b>'+L[n-1]+'</b>.';
+  if(n<7){const a=F[n-1],b=F[n];
+    if(b>a)m+=' Si subes a '+(n+1)+' marcos, FIFO pasa a <b>'+b+'</b>: <b>más marcos, más fallos</b> (anomalía de Bélády), mientras LRU baja o se queda en '+L[n]+'.';
+    else m+=' Con '+(n+1)+' marcos, FIFO da '+b+' y LRU '+L[n]+'.';}
+  $('#c10l2-out').innerHTML='<span>'+m+'</span>';
+}
+$('#c10l2-ref').addEventListener('input',()=>calc());
+$('#c10l2-n').addEventListener('input',()=>calc());
+$('#c10l2-sube').addEventListener('click',()=>{$('#c10l2-ref').value='1 2 3 4 1 2 5 1 2 3 4 5';$('#c10l2-n').value=4;calc('Con la cadena de Bélády: con 3 marcos FIFO daba 9 fallos. ');});
+$('#c10l2-busca').addEventListener('click',()=>{
+  const R=leer();if(!valida(R)){calc();return;}
+  const w=[];for(let k=1;k<7;k++){if(fifo(R,k+1)>fifo(R,k))w.push(k);}
+  const lw=[];for(let k=1;k<7;k++){if(lru(R,k+1)>lru(R,k))lw.push(k);}
+  calc((w.length?'FIFO sufre la anomalía al pasar de '+w.map(k=>k+' a '+(k+1)).join(' y de ')+' marcos. ':'En esta cadena FIFO no tiene anomalía. ')+(lw.length?'LRU también: algo anda mal.':'LRU no la tiene en ninguna cadena. ')+' ');
+});
+$('#c10l2-otra').addEventListener('click',()=>{$('#c10l2-ref').value='7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1';$('#c10l2-n').value=3;calc('En esta cadena más marcos siempre ayudan. ');});
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="10-lab-3"]');
+const $=s=>raiz.querySelector(s);
+function util(n,W,M,disco){
+  const f=Math.min(1,M/(n*W));
+  const pf=1e-6+0.01*(1-f)*(1-f);
+  const b=0.4*100/(100+pf*disco*1e6);
+  return {u:1-Math.pow(1-b,n),f:f,pf:pf};
+}
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function calc(){
+  const n=+$('#c10l3-n').value,W=+$('#c10l3-w').value,M=+$('#c10l3-m').value,d=+$('#c10l3-d').value;
+  $('#c10l3-n-o').textContent=n+' procesos';$('#c10l3-w-o').textContent=W+' marcos';$('#c10l3-m-o').textContent=M+' marcos';$('#c10l3-d-o').textContent=d+' ms';
+  const U=[];for(let k=1;k<=12;k++)U.push(util(k,W,M,d));
+  const mx=Math.max.apply(null,U.map(x=>x.u));
+  const cabe=Math.floor(M/W);
+  $('#c10l3-grf').innerHTML=U.map((x,i)=>{const k=i+1;const col=k<=cabe?'var(--c-red)':'var(--c-fis)';
+    return '<div class="so10c-col'+(k===n?' sel':'')+'" data-k="'+k+'"><div class="so10c-b"><i style="height:'+(x.u*100)+'%;background:'+col+'"><b>'+nf(x.u*100,1)+'</b></i></div><span>'+k+'</span></div>';}).join('');
+  $('#c10l3-grf').querySelectorAll('.so10c-col').forEach(c=>c.addEventListener('click',()=>{$('#c10l3-n').value=c.dataset.k;calc();}));
+  const a=U[n-1];
+  let pico=0;U.forEach((x,i)=>{if(x.u>U[pico].u)pico=i;});
+  let m='Con <b>'+n+' proceso'+(n>1?'s':'')+'</b> (conjuntos de '+W+' marcos, '+M+' disponibles), la CPU trabaja el <b>'+nf(a.u*100,1)+' %</b> del tiempo. ';
+  if(n*W<=M)m+='Los conjuntos de trabajo caben ('+(n*W)+' de '+M+' marcos): casi no hay fallos y agregar procesos sube el uso de la CPU. ';
+  else m+='Los conjuntos suman '+(n*W)+' marcos y solo hay '+M+': cada proceso tiene en memoria el '+Math.round(a.f*100)+' % de lo que usa, fallan sin parar y la CPU espera al disco. <b>Hiperpaginación.</b> ';
+  m+='El máximo está en <b>'+(pico+1)+' procesos</b> ('+nf(U[pico].u*100,1)+' %). Cabe '+cabe+' conjunto'+(cabe!==1?'s':'')+' completo'+(cabe!==1?'s':'')+'.';
+  $('#c10l3-out').innerHTML='<span>'+m+'</span>';
+}
+['#c10l3-n','#c10l3-w','#c10l3-m','#c10l3-d'].forEach(i=>$(i).addEventListener('input',calc));
+calc();
+})();
+</script>
+</body>
+</html>

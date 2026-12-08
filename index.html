@@ -39,7 +39,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <section>
   <h2>Cómo usar este curso</h2>
   <div class="prose">
-    <p><b>Estado.</b> El curso está en preparación. La <a href="temario.html">tabla de contenido</a> ya tiene los 14 capítulos con sus secciones y sus laboratorios, y está en revisión.</p>
+    <p><b>Estado.</b> Curso completo: los 14 capítulos tienen sus laboratorios, diagramas y prácticas. Empieza por la <a href="temario.html">tabla de contenido</a> o por el primer capítulo.</p>
     <p><b>Para quién es.</b> Para estudiantes de computación y para quien programa y quiere entender qué pasa debajo de su código. Conviene saber programar en algún lenguaje y conocer el procesador, la caché y las interrupciones, que están en Arquitectura del computador. La terminal se usa desde el primer capítulo; lo básico está en Línea de comandos y PowerShell.</p>
     <p><b>Cómo está hecho.</b> Un sistema operativo de juguete, simulado en la página, gana una pieza por capítulo: primero un cargador y llamadas al sistema, luego procesos, un planificador, cerrojos, memoria paginada, un sistema de archivos y, al final, contenedores. Los laboratorios dejan cambiar la política (el algoritmo de planificación, el de reemplazo de páginas, el orden de los cerrojos) y ver la consecuencia en un diagrama de Gantt, en la tabla de páginas o en un interbloqueo. Las prácticas, de solo lectura, se hacen en Linux, macOS y Windows, con una pestaña por sistema.</p>
   </div>
@@ -53,35 +53,35 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <details class="stage" id="parte-1" open><summary><h2><span class="pn">Parte 1</span> El núcleo y sus fronteras</h2><span class="cuenta" data-etapa-cuenta="1"></span></summary>
   <div class="mods">
-    <div class="mod soon" data-id="que-hace-un-sistema-operativo"><span class="n">01</span><b>Qué hace un sistema operativo</b><p>Un ilusionista y un árbitro: abstrae el hardware, reparte los recursos y protege a unos programas de otros.</p></div>
-    <div class="mod soon" data-id="llamadas-al-sistema"><span class="n">02</span><b>Llamadas al sistema: cruzar la frontera</b><p>Modo usuario y modo núcleo, trampas e interrupciones, y la interfaz POSIX y Win32 por la que pasa todo.</p></div>
-    <div class="mod soon" data-id="procesos"><span class="n">03</span><b>Procesos: un programa en ejecución</b><p>El bloque de control, los estados, `fork`, `exec` y `wait`, las señales y el árbol de procesos.</p></div>
-    <div class="mod soon" data-id="hilos"><span class="n">04</span><b>Hilos: varias ejecuciones en un mismo proceso</b><p>Qué comparten y qué no los hilos, hilos de usuario y de núcleo, y los modelos 1:1 y N:M.</p></div>
+    <a class="mod" data-id="que-hace-un-sistema-operativo" href="01-que-hace-un-sistema-operativo.html"><span class="n">01</span><b>Qué hace un sistema operativo</b><p>Un ilusionista y un árbitro: abstrae el hardware, reparte los recursos y protege a unos programas de otros.</p></a>
+    <a class="mod" data-id="llamadas-al-sistema" href="02-llamadas-al-sistema.html"><span class="n">02</span><b>Llamadas al sistema: cruzar la frontera</b><p>Modo usuario y modo núcleo, trampas e interrupciones, y la interfaz POSIX y Win32 por la que pasa todo.</p></a>
+    <a class="mod" data-id="procesos" href="03-procesos.html"><span class="n">03</span><b>Procesos: un programa en ejecución</b><p>El bloque de control, los estados, `fork`, `exec` y `wait`, las señales y el árbol de procesos.</p></a>
+    <a class="mod" data-id="hilos" href="04-hilos.html"><span class="n">04</span><b>Hilos: varias ejecuciones en un mismo proceso</b><p>Qué comparten y qué no los hilos, hilos de usuario y de núcleo, y los modelos 1:1 y N:M.</p></a>
   </div>
 </details>
 
 <details class="stage" id="parte-2" open><summary><h2><span class="pn">Parte 2</span> Compartir el procesador y coordinarse</h2><span class="cuenta" data-etapa-cuenta="2"></span></summary>
   <div class="mods">
-    <div class="mod soon" data-id="planificacion"><span class="n">05</span><b>Planificación de la CPU</b><p>FCFS, SJF, Round Robin, prioridades y colas multinivel, hasta el planificador de Linux y el de Windows.</p></div>
-    <div class="mod soon" data-id="sincronizacion"><span class="n">06</span><b>Condiciones de carrera y cerrojos</b><p>La sección crítica, el algoritmo de Peterson, las instrucciones atómicas y cómo se construye un cerrojo.</p></div>
-    <div class="mod soon" data-id="semaforos-y-monitores"><span class="n">07</span><b>Semáforos, monitores y los problemas clásicos</b><p>Los semáforos de Dijkstra, las variables de condición y el productor-consumidor, lectores-escritores y los filósofos.</p></div>
-    <div class="mod soon" data-id="interbloqueos"><span class="n">08</span><b>Interbloqueos</b><p>Las cuatro condiciones de Coffman, el grafo de asignación, el algoritmo del banquero y la inversión de prioridad.</p></div>
+    <a class="mod" data-id="planificacion" href="05-planificacion.html"><span class="n">05</span><b>Planificación de la CPU</b><p>FCFS, SJF, Round Robin, prioridades y colas multinivel, hasta el planificador de Linux y el de Windows.</p></a>
+    <a class="mod" data-id="sincronizacion" href="06-sincronizacion.html"><span class="n">06</span><b>Condiciones de carrera y cerrojos</b><p>La sección crítica, el algoritmo de Peterson, las instrucciones atómicas y cómo se construye un cerrojo.</p></a>
+    <a class="mod" data-id="semaforos-y-monitores" href="07-semaforos-y-monitores.html"><span class="n">07</span><b>Semáforos, monitores y los problemas clásicos</b><p>Los semáforos de Dijkstra, las variables de condición y el productor-consumidor, lectores-escritores y los filósofos.</p></a>
+    <a class="mod" data-id="interbloqueos" href="08-interbloqueos.html"><span class="n">08</span><b>Interbloqueos</b><p>Las cuatro condiciones de Coffman, el grafo de asignación, el algoritmo del banquero y la inversión de prioridad.</p></a>
   </div>
 </details>
 
 <details class="stage" id="parte-3" open><summary><h2><span class="pn">Parte 3</span> Memoria, archivos y dispositivos</h2><span class="cuenta" data-etapa-cuenta="3"></span></summary>
   <div class="mods">
-    <div class="mod soon" data-id="memoria-virtual"><span class="n">09</span><b>Memoria virtual y paginación</b><p>Direcciones virtuales y físicas, páginas y marcos, tablas de varios niveles y la TLB.</p></div>
-    <div class="mod soon" data-id="paginacion-bajo-demanda"><span class="n">10</span><b>Fallos de página y reemplazo</b><p>Cargar solo lo que se usa: fallos de página, FIFO, el óptimo de Bélády, LRU, el reloj y la hiperpaginación.</p></div>
-    <div class="mod soon" data-id="sistemas-de-archivos"><span class="n">11</span><b>Sistemas de archivos</b><p>Archivos, directorios e inodos, asignación de bloques, *journaling* y *copy-on-write*, de FAT a ext4, NTFS, APFS y ZFS.</p></div>
-    <div class="mod soon" data-id="entrada-y-salida"><span class="n">12</span><b>Entrada y salida y los controladores</b><p>Sondeo, interrupciones y DMA, controladores, planificación de disco, SSD y NVMe, y la E/S asíncrona.</p></div>
+    <a class="mod" data-id="memoria-virtual" href="09-memoria-virtual.html"><span class="n">09</span><b>Memoria virtual y paginación</b><p>Direcciones virtuales y físicas, páginas y marcos, tablas de varios niveles y la TLB.</p></a>
+    <a class="mod" data-id="paginacion-bajo-demanda" href="10-paginacion-bajo-demanda.html"><span class="n">10</span><b>Fallos de página y reemplazo</b><p>Cargar solo lo que se usa: fallos de página, FIFO, el óptimo de Bélády, LRU, el reloj y la hiperpaginación.</p></a>
+    <a class="mod" data-id="sistemas-de-archivos" href="11-sistemas-de-archivos.html"><span class="n">11</span><b>Sistemas de archivos</b><p>Archivos, directorios e inodos, asignación de bloques, diario (*journaling*) y copiar al escribir (*copy-on-write*), de FAT a ext4, NTFS, APFS y ZFS.</p></a>
+    <a class="mod" data-id="entrada-y-salida" href="12-entrada-y-salida.html"><span class="n">12</span><b>Entrada y salida y los controladores</b><p>Sondeo, interrupciones y DMA, controladores, planificación de disco, SSD y NVMe, y la E/S asíncrona, hasta el camino completo de un `read`.</p></a>
   </div>
 </details>
 
 <details class="stage" id="parte-4" open><summary><h2><span class="pn">Parte 4</span> Aislar y proteger</h2><span class="cuenta" data-etapa-cuenta="4"></span></summary>
   <div class="mods">
-    <div class="mod soon" data-id="virtualizacion-y-contenedores"><span class="n">13</span><b>Virtualización y contenedores por dentro</b><p>Hipervisores, el teorema de Popek y Goldberg, y los contenedores como procesos con *namespaces* y *cgroups*.</p></div>
-    <div class="mod soon" data-id="seguridad-del-sistema"><span class="n">14</span><b>Protección y seguridad del sistema operativo</b><p>Usuarios, permisos y listas de control, capacidades, ASLR, DEP, *sandboxing* y arranque seguro.</p></div>
+    <a class="mod" data-id="virtualizacion-y-contenedores" href="13-virtualizacion-y-contenedores.html"><span class="n">13</span><b>Virtualización y contenedores por dentro</b><p>Hipervisores, el teorema de Popek y Goldberg, y los contenedores como procesos con *namespaces* y *cgroups*, hasta que el sistema de juguete gana los suyos.</p></a>
+    <a class="mod" data-id="seguridad-del-sistema" href="14-seguridad-del-sistema.html"><span class="n">14</span><b>Protección y seguridad del sistema operativo</b><p>Usuarios, permisos y listas de control, capacidades, ASLR, DEP, *sandboxing* y arranque seguro, hasta un núcleo demostrado como correcto.</p></a>
   </div>
 </details>
 

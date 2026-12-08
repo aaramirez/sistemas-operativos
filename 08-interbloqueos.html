@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interbloqueos · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="interbloqueos">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 08 DE 14</span><h1>Interbloqueos</h1><p class="lede">Cuatro carros llegan a la vez a un cruce sin semáforo. Cada uno ocupa una esquina y espera a que se libere la siguiente, que tiene el carro de su derecha. Nadie avanza, nadie retrocede, y no hay árbitro. Eso es un interbloqueo, y en un sistema operativo lo causan dos cerrojos tomados en distinto orden. Este capítulo da las cuatro condiciones que lo hacen posible, las tres formas de tratarlo (prevenir, evitar, detectar) y el algoritmo del banquero, y termina con sus primos: el livelock, la inanición y la inversión de prioridad.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Un interbloqueo en la vida real: el cruce de cuatro esquinas</h2><div class="prose"><p>El capítulo anterior presentó a los cinco filósofos, todos con un tenedor en la mano esperando el otro. Ese es un <b>interbloqueo</b> (<i>deadlock</i>): un conjunto de procesos en el que <b>cada uno espera algo que solo otro del conjunto puede dar</b>, y como todos esperan, nadie lo da. Se ve más claro con carros.</p></div><div class="analogia"><b>Imagínalo así</b><p>Cuatro calles se cruzan en una esquina sin semáforo, y cuatro carros llegan al mismo tiempo, uno por calle. Cada uno avanza hasta la mitad del cruce y queda ocupando un cuadrante. Para seguir necesita el cuadrante de adelante, que ya tiene otro carro, el de su derecha. Ninguno puede avanzar, y ninguno puede retroceder, porque los carros de atrás ya llenaron la calle. El cruce está tomado por quienes lo están esperando.</p></div><figure class="fig fig-esquema" id="08-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:700px" role="img" aria-label="Esquema de un cruce de cuatro esquinas bloqueado. Cuatro carros, uno por calle, entraron al mismo tiempo al cruce: el del norte ocupa el cuadrante noroeste y necesita el noreste, el del este ocupa el noreste y necesita el sureste, el del sur ocupa el sureste y necesita el suroeste, y el del oeste ocupa el suroeste y necesita el noroeste. Cada uno tiene lo que el siguiente quiere y espera lo que el anterior tiene: espera circular, nadie puede avanzar ni retroceder." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s081-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s081-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s081-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s081-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s081-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s081-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">EL CRUCE DE CUATRO ESQUINAS: CADA CARRO ESPERA AL DE SU DERECHA</text>
+<rect x="260.0" y="190.0" width="340.0" height="20.0" rx="0" class="caja apagado"/>
+<rect x="420.0" y="30.0" width="20.0" height="340.0" rx="0" class="caja apagado"/>
+<rect x="330.0" y="100.0" width="100.0" height="100.0" rx="4" class="caja"/>
+<text x="336.0" y="114.0" class="t t-xs t-m" text-anchor="start">NO</text>
+<rect x="430.0" y="100.0" width="100.0" height="100.0" rx="4" class="caja"/>
+<text x="436.0" y="114.0" class="t t-xs t-m" text-anchor="start">NE</text>
+<rect x="430.0" y="200.0" width="100.0" height="100.0" rx="4" class="caja"/>
+<text x="436.0" y="214.0" class="t t-xs t-m" text-anchor="start">SE</text>
+<rect x="330.0" y="200.0" width="100.0" height="100.0" rx="4" class="caja"/>
+<text x="336.0" y="214.0" class="t t-xs t-m" text-anchor="start">SO</text>
+<rect x="348.0" y="138.0" width="64.0" height="24.0" rx="5" class="c-apl"/>
+<text x="380.0" y="154.0" class="t t-s t-b" text-anchor="middle">Carro 1</text>
+<rect x="448.0" y="138.0" width="64.0" height="24.0" rx="5" class="c-red"/>
+<text x="480.0" y="154.0" class="t t-s t-b" text-anchor="middle">Carro 2</text>
+<rect x="448.0" y="238.0" width="64.0" height="24.0" rx="5" class="c-enl"/>
+<text x="480.0" y="254.0" class="t t-s t-b" text-anchor="middle">Carro 3</text>
+<rect x="348.0" y="238.0" width="64.0" height="24.0" rx="5" class="c-fis"/>
+<text x="380.0" y="254.0" class="t t-s t-b" text-anchor="middle">Carro 4</text>
+<line x1="416.0" y1="150.0" x2="442.0" y2="150.0" class="ln s-apl" marker-end="url(#s081-apl)" style="stroke-width:2.4"/>
+<line x1="480.0" y1="166.0" x2="480.0" y2="234.0" class="ln s-red" marker-end="url(#s081-red)" style="stroke-width:2.4"/>
+<line x1="444.0" y1="250.0" x2="418.0" y2="250.0" class="ln s-enl" marker-end="url(#s081-enl)" style="stroke-width:2.4"/>
+<line x1="380.0" y1="234.0" x2="380.0" y2="166.0" class="ln s-fis" marker-end="url(#s081-fis)" style="stroke-width:2.4"/>
+<text x="430.0" y="70.0" class="t t-s t-b k-apl" text-anchor="middle">Carro 1 ocupa NO y quiere NE</text>
+<text x="544.0" y="194.0" class="t t-s t-b k-red" text-anchor="start">Carro 2 ocupa NE</text>
+<text x="544.0" y="212.0" class="t t-s t-b k-red" text-anchor="start">y quiere SE</text>
+<text x="430.0" y="338.0" class="t t-s t-b k-enl" text-anchor="middle">Carro 3 ocupa SE y quiere SO</text>
+<text x="316.0" y="194.0" class="t t-s t-b k-fis" text-anchor="end">Carro 4 ocupa SO</text>
+<text x="316.0" y="212.0" class="t t-s t-b k-fis" text-anchor="end">y quiere NO</text>
+<text x="20.0" y="404.0" class="t t-s t-m" text-anchor="start">Los cuatro se bloquean entre sí: ninguno puede avanzar, y retroceder obligaría a otro a ceder lo que tiene.</text>
+</svg></div><figcaption><b>El cruce de cuatro esquinas.</b> Cuatro carros, uno por calle, ocupan los cuatro cuadrantes del cruce. El carro 1 está en el noroeste y quiere el noreste; el 2, en el noreste y quiere el sureste; el 3, en el sureste y quiere el suroeste; el 4, en el suroeste y quiere el noroeste. Cada uno tiene lo que el siguiente necesita y espera lo que el anterior tiene: una espera circular.</figcaption></figure><div class="prose"><p>En un sistema operativo los carros son hilos o procesos (se ejecutan en la CPU, <i>Central Processing Unit</i>), y los cuadrantes son <b>recursos</b>: un cerrojo, un archivo, una conexión, una impresora, una fila de una base de datos. El interbloqueo es una de las fallas más desagradables, porque el programa no se cae ni da un error: <b>se queda quieto</b>. La CPU está en reposo, el servidor sigue aceptando conexiones, y nada avanza. A diferencia de la condición de carrera, que da un resultado incorrecto, el interbloqueo da ningún resultado.</p></div></section>
+<section><h2>Las cuatro condiciones de Coffman</h2><div class="prose"><p>En 1971, Edward Coffman, Michael Elphick y Arie Shoshani publicaron las condiciones que tienen que cumplirse <b>a la vez</b> para que haya un interbloqueo. Son cuatro:</p><ol class="steps"><li><span><b>Exclusión mutua</b> (<i>mutual exclusion</i>): al menos un recurso no se puede compartir; lo usa un proceso a la vez. En el cruce, un cuadrante lo ocupa un solo carro.</span></li><li><span><b>Retener y esperar</b> (<i>hold and wait</i>): un proceso tiene al menos un recurso mientras pide otros. El carro conserva su cuadrante y pide el siguiente.</span></li><li><span><b>Sin expropiación</b> (<i>no preemption</i>): un recurso no se le puede quitar a quien lo tiene; solo lo suelta voluntariamente. Nadie puede sacar a un carro del cuadrante.</span></li><li><span><b>Espera circular</b> (<i>circular wait</i>): existe una cadena de procesos P₀, P₁, …, Pₙ en la que cada uno espera un recurso del siguiente, y el último, uno del primero. Los cuatro carros forman un ciclo.</span></li></ol><p>Si falta <b>una sola</b>, el interbloqueo es imposible. Esa es toda la estrategia del capítulo: prevenir es garantizar de antemano que una condición no se cumpla; evitar es mirar cada petición y negar las que acercan al abismo; detectar es dejar que ocurra y reaccionar.</p></div><figure class="fig fig-comparacion" id="08-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="Tabla de las cuatro condiciones de Coffman y cómo romper cada una. Exclusión mutua: el recurso no se puede compartir; se rompe haciéndolo compartible, como un archivo de solo lectura. Retener y esperar: el proceso tiene recursos mientras pide otros; se rompe pidiéndolos todos juntos o soltando antes de pedir. Sin expropiación: nadie le puede quitar un recurso a quien lo tiene; se rompe permitiendo quitarlo, como la memoria con intercambio. Espera circular: hay un ciclo de procesos; se rompe numerando los recursos y pidiéndolos siempre en orden creciente." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s082-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s082-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s082-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s082-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s082-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s082-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">CUATRO CONDICIONES A LA VEZ; BASTA ROMPER UNA</text>
+<text x="20.0" y="52.0" class="t t-xs t-b t-m" text-anchor="start">CONDICIÓN</text>
+<text x="260.0" y="52.0" class="t t-xs t-b t-m" text-anchor="start">EN EL EJEMPLO DEL CRUCE</text>
+<text x="500.0" y="52.0" class="t t-xs t-b t-m" text-anchor="start">CÓMO ROMPERLA</text>
+<rect x="20.0" y="62.0" width="224.0" height="58.0" rx="6" class="c-fis"/>
+<text x="34.0" y="96.0" class="t t-b" text-anchor="start">Exclusión mutua</text>
+<text x="260.0" y="86.0" class="t t-s" text-anchor="start">Un cuadrante lo ocupa un solo</text>
+<text x="260.0" y="102.0" class="t t-s" text-anchor="start">carro.</text>
+<text x="500.0" y="86.0" class="t t-s" text-anchor="start">Hacer el recurso compartible (lectura sola) o usar</text>
+<text x="500.0" y="102.0" class="t t-s" text-anchor="start">estructuras sin cerrojo.</text>
+<rect x="20.0" y="132.0" width="224.0" height="58.0" rx="6" class="c-enl"/>
+<text x="34.0" y="166.0" class="t t-b" text-anchor="start">Retener y esperar</text>
+<text x="260.0" y="156.0" class="t t-s" text-anchor="start">Cada carro conserva su cuadrante</text>
+<text x="260.0" y="172.0" class="t t-s" text-anchor="start">y pide el siguiente.</text>
+<text x="500.0" y="156.0" class="t t-s" text-anchor="start">Pedir todo junto, o soltar lo que se tiene antes</text>
+<text x="500.0" y="172.0" class="t t-s" text-anchor="start">de pedir más.</text>
+<rect x="20.0" y="202.0" width="224.0" height="58.0" rx="6" class="c-red"/>
+<text x="34.0" y="236.0" class="t t-b" text-anchor="start">Sin expropiación</text>
+<text x="260.0" y="226.0" class="t t-s" text-anchor="start">Nadie puede sacar a un carro de</text>
+<text x="260.0" y="242.0" class="t t-s" text-anchor="start">su cuadrante.</text>
+<text x="500.0" y="226.0" class="t t-s" text-anchor="start">Poder quitar el recurso: tiempo máximo de espera,</text>
+<text x="500.0" y="242.0" class="t t-s" text-anchor="start">abortar y reintentar.</text>
+<rect x="20.0" y="272.0" width="224.0" height="58.0" rx="6" class="c-apl"/>
+<text x="34.0" y="306.0" class="t t-b" text-anchor="start">Espera circular</text>
+<text x="260.0" y="296.0" class="t t-s" text-anchor="start">Los carros forman un ciclo de</text>
+<text x="260.0" y="312.0" class="t t-s" text-anchor="start">cuatro.</text>
+<text x="500.0" y="296.0" class="t t-s" text-anchor="start">Numerar los recursos y pedirlos siempre en orden</text>
+<text x="500.0" y="312.0" class="t t-s" text-anchor="start">creciente.</text>
+<text x="20.0" y="360.0" class="t t-s t-b" text-anchor="start">El orden global de cerrojos rompe la cuarta y es, con diferencia, la más usada en el software real.</text>
+</svg></div><figcaption><b>Las cuatro condiciones y cómo romper cada una.</b> Una tabla con cuatro filas: exclusión mutua, retener y esperar, sin expropiación y espera circular. Cada una tiene su manifestación en el cruce y una manera de romperla: hacer el recurso compartible, pedir todo junto o soltar antes de pedir, permitir quitar el recurso, y numerar los recursos y pedirlos siempre en orden creciente.</figcaption></figure></section>
+<section><h2>El grafo de asignación de recursos y los ciclos</h2><div class="prose"><p>Para razonar sobre interbloqueos se dibuja el <b>grafo de asignación de recursos</b> (<i>resource-allocation graph</i>), de Richard Holt (1972): los procesos son círculos, los recursos son cuadrados, y hay dos clases de flechas. Una flecha de un <b>recurso a un proceso</b> significa «este recurso está asignado a ese proceso»; una de un <b>proceso a un recurso</b>, «este proceso lo está pidiendo». Si un recurso tiene varias unidades (varios tenedores iguales), se dibuja con un punto por unidad.</p><p>La lectura es una regla sencilla:</p><ul><li><b>Si el grafo no tiene ciclos, no hay interbloqueo.</b> Siempre hay alguien que puede terminar y liberar lo que tiene.</li><li><b>Si tiene un ciclo y cada recurso tiene una sola unidad, hay interbloqueo</b>, sin excepción: cada proceso del ciclo espera al siguiente.</li><li><b>Si tiene un ciclo pero algún recurso tiene varias unidades</b>, puede haberlo o no: depende de si alguna unidad la tiene un proceso que no está en el ciclo y la va a soltar.</li></ul></div><figure class="fig fig-esquema" id="08-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 350" style="min-width:720px" role="img" aria-label="Dos grafos de asignación de recursos con dos procesos, P1 y P2, y dos recursos, R1 y R2, de una unidad. A la izquierda, sin ciclo: R1 está asignado a P1, P2 pide R1 y espera; P1 no pide nada más, así que terminará y liberará. A la derecha, con ciclo: R1 está asignado a P1 y R2 a P2; P1 pide R2 y P2 pide R1. El ciclo P1, R2, P2, R1 es un interbloqueo, porque cada recurso tiene una sola unidad." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s083-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s083-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s083-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s083-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s083-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s083-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">GRAFO DE ASIGNACIÓN: UN CICLO CON UNA UNIDAD POR RECURSO ES UN INTERBLOQUEO</text>
+<circle cx="70" cy="120" r="28" class="c-red"/>
+<text x="70.0" y="125.0" class="t t-b" text-anchor="middle">P1</text>
+<circle cx="300" cy="120" r="28" class="c-red"/>
+<text x="300.0" y="125.0" class="t t-b" text-anchor="middle">P2</text>
+<rect x="42.0" y="222.0" width="56.0" height="56.0" rx="6" class="c-fis"/>
+<text x="70.0" y="255.0" class="t t-b" text-anchor="middle">R1</text>
+<rect x="272.0" y="222.0" width="56.0" height="56.0" rx="6" class="c-fis"/>
+<text x="300.0" y="255.0" class="t t-b" text-anchor="middle">R2</text>
+<line x1="70.0" y1="222.0" x2="70.0" y2="150.0" class="ln s-red" marker-end="url(#s083-red)" style="stroke-width:2.4"/>
+<line x1="272.0" y1="130.0" x2="98.0" y2="240.0" class="ln ln-d s-red" marker-end="url(#s083-red)" style="stroke-width:2.4"/>
+<text x="185.0" y="300.0" class="t t-s t-b" text-anchor="middle">sin ciclo: P2 espera, pero P1 terminará</text>
+<circle cx="500" cy="120" r="28" class="c-red"/>
+<text x="500.0" y="125.0" class="t t-b" text-anchor="middle">P1</text>
+<circle cx="730" cy="120" r="28" class="c-red"/>
+<text x="730.0" y="125.0" class="t t-b" text-anchor="middle">P2</text>
+<rect x="472.0" y="222.0" width="56.0" height="56.0" rx="6" class="c-fis"/>
+<text x="500.0" y="255.0" class="t t-b" text-anchor="middle">R1</text>
+<rect x="702.0" y="222.0" width="56.0" height="56.0" rx="6" class="c-fis"/>
+<text x="730.0" y="255.0" class="t t-b" text-anchor="middle">R2</text>
+<line x1="500.0" y1="222.0" x2="500.0" y2="150.0" class="ln s-apl" marker-end="url(#s083-apl)" style="stroke-width:2.4"/>
+<line x1="730.0" y1="222.0" x2="730.0" y2="150.0" class="ln s-apl" marker-end="url(#s083-apl)" style="stroke-width:2.4"/>
+<line x1="528.0" y1="130.0" x2="702.0" y2="240.0" class="ln ln-d s-apl" marker-end="url(#s083-apl)" style="stroke-width:2.4"/>
+<line x1="702.0" y1="130.0" x2="528.0" y2="240.0" class="ln ln-d s-apl" marker-end="url(#s083-apl)" style="stroke-width:2.4"/>
+<text x="615.0" y="300.0" class="t t-s t-b k-apl" text-anchor="middle">con ciclo: interbloqueo</text>
+<rect x="20.0" y="322.0" width="14.0" height="14.0" rx="3" class="c-red"/>
+<text x="40.0" y="333.0" class="t t-s" text-anchor="start">proceso</text>
+<rect x="180.0" y="322.0" width="14.0" height="14.0" rx="3" class="c-fis"/>
+<text x="200.0" y="333.0" class="t t-s" text-anchor="start">recurso (1 unidad)</text>
+<text x="350.0" y="333.0" class="t t-xs t-m" text-anchor="start">flecha continua: R → P «está asignado»</text>
+<text x="620.0" y="333.0" class="t t-xs t-m" text-anchor="start">flecha punteada: P → R «lo pide»</text>
+</svg></div><figcaption><b>Dos grafos de asignación.</b> A la izquierda, sin ciclo: R1 está asignado a P1 y P2 lo pide y espera, pero P1 terminará y lo liberará. A la derecha, con ciclo: P1 tiene R1 y pide R2, P2 tiene R2 y pide R1. Con una unidad por recurso, ese ciclo es un interbloqueo.</figcaption></figure><div class="lab" id="08-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Grafo de asignación interactivo: pide y libera recursos, y el simulador marca el ciclo cuando aparece</h3></div><p class="hint">Empieza con el guion «dos cerrojos en orden opuesto» y pulsa «Siguiente paso» cuatro veces: al cuarto aparece el ciclo. Reinicia y prueba «los dos con el mismo orden»: nunca se cierra. Después arma tus propios casos con «Pide» y «Libera», y rompe el ciclo con «Termina el proceso».</p><style>
+[id="08-lab-1"] svg.so8a-s{width:100%;height:auto;display:block;background:var(--card);border-radius:10px;border:1px solid var(--line)}
+[id="08-lab-1"] .so8a-s text{font:700 13px var(--f-display);fill:var(--ink)}
+[id="08-lab-1"] .so8a-s .s{font:500 10px var(--f-mono);fill:var(--muted)}
+[id="08-lab-1"] .so8a-s .p{fill:var(--c-red-s);stroke:var(--c-red);stroke-width:2}
+[id="08-lab-1"] .so8a-s .p.bq{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="08-lab-1"] .so8a-s .p.mu{fill:var(--warm-soft);stroke:var(--warm)}
+[id="08-lab-1"] .so8a-s .r{fill:var(--c-fis-s);stroke:var(--c-fis);stroke-width:2}
+[id="08-lab-1"] .so8a-s .e{fill:none;stroke:var(--muted);stroke-width:2}
+[id="08-lab-1"] .so8a-s .e.pet{stroke-dasharray:6 4}
+[id="08-lab-1"] .so8a-s .e.ci{stroke:var(--warm);stroke-width:3.2}
+[id="08-lab-1"] .so8a-s .mk{fill:var(--muted)}
+[id="08-lab-1"] .so8a-s .mk.ci{fill:var(--warm)}
+[id="08-lab-1"] .so8a-alerta{border-radius:8px;padding:8px 12px;font:700 .9rem var(--f-display);background:var(--warm-soft);color:var(--warm);border:1.5px solid var(--warm)}
+[id="08-lab-1"] .so8a-alerta[hidden]{display:none}
+[id="08-lab-1"] .so8a-reg{font:500 .78rem var(--f-mono);color:var(--muted);max-height:7.5em;overflow:auto;background:var(--paper);border-radius:8px;padding:5px 8px}
+</style>
+<div class="opciones">
+  <label>Proceso
+    <select id="c08l1-p"><option value="0">P1</option><option value="1">P2</option><option value="2">P3</option></select>
+  </label>
+  <label>Recurso (una sola unidad)
+    <select id="c08l1-r"><option value="0">R1</option><option value="1">R2</option><option value="2">R3</option></select>
+  </label>
+</div>
+<div class="btns" role="group" aria-label="Operaciones">
+  <button type="button" class="primary" id="c08l1-pide">Pide</button>
+  <button type="button" id="c08l1-lib">Libera</button>
+  <button type="button" id="c08l1-mata">Termina el proceso (recuperación)</button>
+  <button type="button" id="c08l1-rs">Reiniciar</button>
+</div>
+<div class="btns" role="group" aria-label="Guiones">
+  <button type="button" id="c08l1-g1">Guion: dos cerrojos en orden opuesto</button>
+  <button type="button" id="c08l1-g2">Guion: los dos con el mismo orden</button>
+  <button type="button" id="c08l1-sig">Siguiente paso del guion</button>
+</div>
+<div class="so8a-alerta" id="c08l1-al" hidden>Hay un ciclo: los procesos del ciclo están interbloqueados y no saldrán solos.</div>
+<svg class="so8a-s" id="c08l1-svg" viewBox="0 0 620 300" aria-hidden="true"></svg>
+<div class="so8a-reg" id="c08l1-reg" aria-hidden="true"></div>
+<div class="readout texto" id="c08l1-out" aria-live="polite"></div>
+<p class="hint">Un círculo es un proceso y un cuadrado, un recurso con una sola unidad. Una flecha continua de un recurso a un proceso significa «está asignado a»; una punteada de un proceso a un recurso, «lo está pidiendo». Un proceso que espera está bloqueado y no puede pedir ni liberar nada más. Con una unidad por recurso, un ciclo equivale a un interbloqueo.</p></div><div class="prose"><p>El ciclo del laboratorio es el más pequeño posible, el que dos hilos forman con dos cerrojos: el hilo 1 hace <code>lock(A); lock(B)</code> y el hilo 2, <code>lock(B); lock(A)</code>. Si el planificador deja que cada uno tome el primero antes de que el otro tome el segundo, queda trabado para siempre. Y como en los filósofos, casi siempre funciona: el interbloqueo solo aparece cuando los dos hilos coinciden en una ventana de microsegundos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Provoca un interbloqueo de dos cerrojos y mira cómo se arregla con el orden</h3></div><p>Vas a guardar un programa de Python con dos hilos y dos cerrojos, primero tomados en orden opuesto y luego en el mismo orden. Para no colgar tu terminal, el segundo cerrojo se pide con un límite de un segundo. Guárdalo como <code>interbloqueo.py</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import threading</span>
+<span class="ln">import time</span>
+<span class="ln"></span>
+<span class="ln">a = threading.Lock()</span>
+<span class="ln">b = threading.Lock()</span>
+<span class="ln"></span>
+<span class="ln">def tarea(nombre, primero, segundo, n1, n2):</span>
+<span class="ln">    with primero:</span>
+<span class="ln">        print(f"{nombre}: tengo {n1} y voy por {n2}")</span>
+<span class="ln">        time.sleep(0.2)</span>
+<span class="ln">        if segundo.acquire(timeout=1):</span>
+<span class="ln">            print(f"{nombre}: tengo los dos, trabajo y suelto")</span>
+<span class="ln">            segundo.release()</span>
+<span class="ln">        else:</span>
+<span class="ln">            print(f"{nombre}: esperé 1 s por {n2} y nadie lo soltó: interbloqueo")</span>
+<span class="ln"></span>
+<span class="ln">def ronda(titulo, orden1, orden2):</span>
+<span class="ln">    print(titulo)</span>
+<span class="ln">    t1 = threading.Thread(target=tarea, args=("hilo 1", *orden1))</span>
+<span class="ln">    t2 = threading.Thread(target=tarea, args=("hilo 2", *orden2))</span>
+<span class="ln">    t1.start()</span>
+<span class="ln">    t2.start()</span>
+<span class="ln">    t1.join()</span>
+<span class="ln">    t2.join()</span>
+<span class="ln">    print()</span>
+<span class="ln"></span>
+<span class="ln">ronda("Orden opuesto (A y luego B, B y luego A):", (a, b, "A", "B"), (b, a, "B", "A"))</span>
+<span class="ln">ronda("Mismo orden (A y luego B, los dos):", (a, b, "A", "B"), (a, b, "A", "B"))</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 28 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python interbloqueo.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 interbloqueo.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Comprueba que los dos hilos avisan del interbloqueo y cuánto tarda la primera ronda (alrededor de 1 s).</span></li><li><span>Quita el <code>timeout=1</code> (déjalo como <code>segundo.acquire()</code>), crea los dos hilos con <code>daemon=True</code> (por ejemplo, <code>threading.Thread(target=tarea, args=("hilo 1", *orden1), daemon=True)</code>) y vuelve a correr solo la primera ronda. Los hilos quedan bloqueados para siempre y Ctrl+C no siempre logra salir: si no sale, pulsa Ctrl+Break en Windows o Ctrl+\ en macOS y Linux, o cierra la terminal.</span></li></ol><p><b>Qué observar:</b> que con orden opuesto los dos hilos se quedan esperando (aquí lo vemos solo porque el límite de un segundo los rescata) y que con el mismo orden el segundo hilo simplemente espera su turno y termina bien. Sin el límite, el programa se cuelga sin error y sin gastar CPU.</p></div></section>
+<section><h2>Prevenir: romper una condición, con el orden global de cerrojos como la más usada</h2><div class="prose"><p><b>Prevenir</b> (<i>prevention</i>) es diseñar el sistema para que alguna de las cuatro condiciones sea imposible. Cada una tiene su precio:</p><ul><li><b>Romper la exclusión mutua</b>: hacer los recursos compartibles. Sirve para los de solo lectura, pero no para una impresora ni para un dato que se modifica. Las estructuras de datos sin cerrojos (<i>lock-free</i>) siguen esta idea y son muy difíciles de escribir.</li><li><b>Romper retener y esperar</b>: que un proceso pida <b>todos</b> sus recursos juntos, antes de empezar, o que suelte los que tiene antes de pedir más. El costo es el desperdicio: quien reserva todo desde el principio los tiene sin usar mucho tiempo, y puede sufrir <b>inanición</b> (<i>starvation</i>): esperar sin fin mientras el resto del sistema avanza (se explica al final del capítulo), porque nunca están todos libres a la vez.</li><li><b>Romper la ausencia de expropiación</b>: permitir que un recurso se le quite a quien lo tiene. Es natural en la CPU y la memoria, cuyo estado se puede guardar y restaurar, pero no en una impresora a mitad de página ni en un cerrojo a mitad de una operación.</li><li><b>Romper la espera circular</b>: <b>numerar</b> todos los recursos y exigir que cada proceso los pida <b>siempre en orden creciente</b>. Si el hilo 1 y el hilo 2 deben tomar primero A y luego B, no pueden formar un ciclo: un ciclo exigiría que alguien tome B antes que A.</li></ul><p>Esta última es, con muchísima ventaja, la más usada, porque no cuesta nada en tiempo de ejecución, solo disciplina. El kernel de Linux la documenta como una jerarquía de cerrojos (el cerrojo del directorio antes que el del archivo, por ejemplo) y una herramienta, <b>lockdep</b>, vigila en tiempo de ejecución que nadie la rompa: registra el orden en que se toman las clases de cerrojos y avisa si alguna vez ve el ciclo A→B y B→A, aunque nunca llegue a colgarse. En el programa de usuario, la regla práctica es la misma: si necesitas dos cerrojos, ordénalos (por dirección de memoria, por identificador de cuenta, por nombre) y toma siempre el menor primero. Eso es lo que hace el orden global de los filósofos del capítulo anterior, y lo que arregla la transferencia bancaria clásica: para pasar dinero de la cuenta X a la Y, bloquea primero la de identificador menor, sin importar de cuál a cuál sea la transferencia.</p></div></section>
+<section><h2>Evitar: estados seguros y el algoritmo del banquero</h2><div class="prose"><p>Prevenir con reglas fijas desperdicia recursos. <b>Evitar</b> (<i>avoidance</i>) es más fino: se permite que las condiciones se cumplan, pero antes de conceder cada recurso el sistema comprueba si la concesión lo deja en un estado desde el cual <b>siempre</b> habrá una salida. Para eso necesita saber de antemano <b>el máximo</b> que cada proceso puede llegar a pedir.</p><p>Un estado es <b>seguro</b> (<i>safe state</i>) si existe al menos un orden de los procesos, una <b>secuencia segura</b>, en el que cada uno puede conseguir todo lo que le falta con lo que haya disponible más lo que devuelvan los anteriores, terminar y liberar. Un estado <b>inseguro</b> no es todavía un interbloqueo, pero ya no hay garantía: si los procesos piden lo máximo en el peor orden, el interbloqueo es posible. Evitar es mantenerse siempre en estados seguros.</p><p>El <b>algoritmo del banquero</b> (<i>banker's algorithm</i>), de Dijkstra, lleva ese nombre por una analogía bancaria: un banquero tiene un capital y clientes con líneas de crédito. Solo presta si, después de prestar, puede seguir atendiendo a todos los clientes hasta que paguen. Sus datos, con <b>cinco procesos</b> P0 a P4 y tres tipos de recurso A, B y C, con <b>10, 5 y 7 unidades</b> en total:</p><div class="tbl"><table><thead><tr><th>Proceso</th><th>Asignado (A B C)</th><th>Máximo (A B C)</th><th>Necesidad (A B C)</th></tr></thead><tbody><tr><td>P0</td><td>0 1 0</td><td>7 5 3</td><td>7 4 3</td></tr><tr><td>P1</td><td>2 0 0</td><td>3 2 2</td><td>1 2 2</td></tr><tr><td>P2</td><td>3 0 2</td><td>9 0 2</td><td>6 0 0</td></tr><tr><td>P3</td><td>2 1 1</td><td>2 2 2</td><td>0 1 1</td></tr><tr><td>P4</td><td>0 0 2</td><td>4 3 3</td><td>4 3 1</td></tr></tbody></table></div><p>La <b>necesidad</b> (<i>need</i>) es el máximo menos lo asignado. De los 10, 5 y 7 totales, lo asignado suma 7, 2 y 5, así que quedan <b>disponibles</b> (3, 3, 2). El <b>algoritmo de seguridad</b> busca una secuencia segura: parte de un vector de trabajo igual al disponible; busca un proceso cuya necesidad quepa en él; supone que ese proceso termina y devuelve sus recursos; y repite. Aquí encuentra <b>P1, P3, P4, P0, P2</b>: P1 necesita (1, 2, 2) y cabe en (3, 3, 2); al terminar devuelve (2, 0, 0) y el trabajo pasa a (5, 3, 2); sigue P3, luego P4, P0 y P2, y el vector termina en el total (10, 5, 7). El estado es seguro (P1, P3, P4, P2, P0 también vale).</p></div><figure class="fig fig-comparacion" id="08-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="Evolución del vector de recursos disponibles, Work, a lo largo del orden seguro P1, P3, P4, P0, P2 del algoritmo del banquero. Arranca en (3, 3, 2). Termina P1 y devuelve (2, 0, 0): (5, 3, 2). Termina P3 y devuelve (2, 1, 1): (7, 4, 3). Termina P4 y devuelve (0, 0, 2): (7, 4, 5). Termina P0 y devuelve (0, 1, 0): (7, 5, 5). Termina P2 y devuelve (3, 0, 2): (10, 5, 7), el total del sistema. Abajo, el caso en que P4 pide (3, 3, 0): el disponible queda en (0, 0, 2) y ningún proceso puede terminar." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s084-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s084-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s084-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s084-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s084-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s084-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">EL BANQUERO: UN ORDEN SEGURO, Y UNA PETICIÓN QUE LO DESTRUYE</text>
+<text x="20.0" y="50.0" class="t t-xs t-b t-m" text-anchor="start">ESTADO SEGURO: LOS PROCESOS TERMINAN EN ESTE ORDEN</text>
+<rect x="20.0" y="64.0" width="112.0" height="50.0" rx="6" class="c-enl"/>
+<text x="76.0" y="86.0" class="t t-s t-b" text-anchor="middle">(3, 3, 2)</text>
+<text x="76.0" y="100.0" class="t t-xs t-m" text-anchor="middle">disponible</text>
+<rect x="160.0" y="64.0" width="112.0" height="50.0" rx="6" class="c-fis"/>
+<text x="216.0" y="86.0" class="t t-s t-b" text-anchor="middle">(5, 3, 2)</text>
+<text x="216.0" y="100.0" class="t t-xs t-m" text-anchor="middle">work</text>
+<line x1="134.0" y1="89.0" x2="158.0" y2="89.0" class="ln" marker-end="url(#s084-m)"/>
+<text x="146.0" y="78.0" class="t t-s t-b k-apl" text-anchor="middle">P1</text>
+<text x="146.0" y="132.0" class="t t-xs t-m" text-anchor="middle">+(2, 0, 0)</text>
+<rect x="300.0" y="64.0" width="112.0" height="50.0" rx="6" class="c-fis"/>
+<text x="356.0" y="86.0" class="t t-s t-b" text-anchor="middle">(7, 4, 3)</text>
+<text x="356.0" y="100.0" class="t t-xs t-m" text-anchor="middle">work</text>
+<line x1="274.0" y1="89.0" x2="298.0" y2="89.0" class="ln" marker-end="url(#s084-m)"/>
+<text x="286.0" y="78.0" class="t t-s t-b k-apl" text-anchor="middle">P3</text>
+<text x="286.0" y="132.0" class="t t-xs t-m" text-anchor="middle">+(2, 1, 1)</text>
+<rect x="440.0" y="64.0" width="112.0" height="50.0" rx="6" class="c-fis"/>
+<text x="496.0" y="86.0" class="t t-s t-b" text-anchor="middle">(7, 4, 5)</text>
+<text x="496.0" y="100.0" class="t t-xs t-m" text-anchor="middle">work</text>
+<line x1="414.0" y1="89.0" x2="438.0" y2="89.0" class="ln" marker-end="url(#s084-m)"/>
+<text x="426.0" y="78.0" class="t t-s t-b k-apl" text-anchor="middle">P4</text>
+<text x="426.0" y="132.0" class="t t-xs t-m" text-anchor="middle">+(0, 0, 2)</text>
+<rect x="580.0" y="64.0" width="112.0" height="50.0" rx="6" class="c-fis"/>
+<text x="636.0" y="86.0" class="t t-s t-b" text-anchor="middle">(7, 5, 5)</text>
+<text x="636.0" y="100.0" class="t t-xs t-m" text-anchor="middle">work</text>
+<line x1="554.0" y1="89.0" x2="578.0" y2="89.0" class="ln" marker-end="url(#s084-m)"/>
+<text x="566.0" y="78.0" class="t t-s t-b k-apl" text-anchor="middle">P0</text>
+<text x="566.0" y="132.0" class="t t-xs t-m" text-anchor="middle">+(0, 1, 0)</text>
+<rect x="720.0" y="64.0" width="112.0" height="50.0" rx="6" class="c-fis"/>
+<text x="776.0" y="86.0" class="t t-s t-b" text-anchor="middle">(10, 5, 7)</text>
+<text x="776.0" y="100.0" class="t t-xs t-m" text-anchor="middle">work</text>
+<line x1="694.0" y1="89.0" x2="718.0" y2="89.0" class="ln" marker-end="url(#s084-m)"/>
+<text x="706.0" y="78.0" class="t t-s t-b k-apl" text-anchor="middle">P2</text>
+<text x="706.0" y="132.0" class="t t-xs t-m" text-anchor="middle">+(3, 0, 2)</text>
+<text x="20.0" y="160.0" class="t t-s t-m" text-anchor="start">Cada P devuelve lo que tenía asignado al terminar. Al final el disponible vuelve a ser el total: (10, 5, 7).</text>
+<text x="20.0" y="190.0" class="t t-xs t-b t-m" text-anchor="start">UN ESTADO QUE PARECÍA PERMITIDO: P4 PIDE (3, 3, 0)</text>
+<rect x="20.0" y="204.0" width="190.0" height="56.0" rx="6" class="c-fis"/>
+<text x="115.0" y="229.0" class="t t-s t-b" text-anchor="middle">Disponible actual</text>
+<text x="115.0" y="243.0" class="t t-xs t-m" text-anchor="middle">(3, 3, 2)</text>
+<line x1="212.0" y1="232.0" x2="258.0" y2="232.0" class="ln" marker-end="url(#s084-m)"/>
+<rect x="260.0" y="204.0" width="190.0" height="56.0" rx="6" class="c-apl"/>
+<text x="355.0" y="229.0" class="t t-s t-b" text-anchor="middle">Si se concede</text>
+<text x="355.0" y="243.0" class="t t-xs t-m" text-anchor="middle">disponible (0, 0, 2)</text>
+<line x1="452.0" y1="232.0" x2="498.0" y2="232.0" class="ln" marker-end="url(#s084-m)"/>
+<rect x="500.0" y="204.0" width="340.0" height="56.0" rx="6" class="c-apl"/>
+<text x="670.0" y="229.0" class="t t-s t-b" text-anchor="middle">Nadie puede terminar</text>
+<text x="670.0" y="243.0" class="t t-xs t-m" text-anchor="middle">necesidades: P0 (7,4,3)  P1 (1,2,2)  P2 (6,0,0)  P3 (0,1,1)  P4 (1,0,1)</text>
+<text x="20.0" y="292.0" class="t t-s" text-anchor="start">Hay recursos para atenderlo ahora, pero el estado resultante es inseguro: se niega. Inseguro no significa interbloqueado todavía,</text>
+<text x="20.0" y="312.0" class="t t-s" text-anchor="start">significa que el sistema ya no puede garantizar que todos terminen.</text>
+<rect x="20.0" y="340.0" width="820.0" height="70.0" rx="8" class="caja"/>
+<text x="34.0" y="364.0" class="t t-s t-b" text-anchor="start">Tres peticiones del laboratorio</text>
+<text x="34.0" y="384.0" class="t t-s" text-anchor="start">P1 pide (1, 0, 2): se concede; disponible (2, 3, 0), seguro.   P4 pide (3, 3, 0): se niega.   P0 pide (0, 2, 0): se concede; disponible (3, 1, 2), seguro.</text>
+</svg></div><figcaption><b>El banquero con los cinco procesos.</b> Arriba, el vector de trabajo a lo largo del orden seguro P1, P3, P4, P0, P2: (3, 3, 2) → (5, 3, 2) → (7, 4, 3) → (7, 4, 5) → (7, 5, 5) → (10, 5, 7). Abajo, el caso de P4 pidiendo (3, 3, 0): el disponible quedaría en (0, 0, 2) y ningún proceso podría terminar. Al final, las tres peticiones del laboratorio.</figcaption></figure><div class="prose"><p>Cuando un proceso pide recursos, el banquero hace tres comprobaciones, en este orden: (1) ¿la petición es menor o igual que la necesidad declarada del proceso? Si no, error. (2) ¿Es menor o igual que lo disponible? Si no, el proceso espera. (3) <b>Se simula la concesión</b> y se corre el algoritmo de seguridad sobre el estado resultante; si es seguro, se concede de verdad; si no, se niega y el proceso espera, aunque haya recursos.</p></div><figure class="fig fig-flujo" id="08-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 520" style="min-width:720px" role="img" aria-label="Diagrama de flujo de la decisión del banquero ante la petición de un proceso. Primero, si la petición excede su necesidad máxima, es un error y se rechaza. Luego, si excede lo disponible, el proceso espera. Si no, se simula la concesión: se resta de lo disponible y de la necesidad y se suma a lo asignado. Se ejecuta el algoritmo de seguridad: se busca un proceso cuya necesidad cabe en lo disponible, se supone que termina y devuelve sus recursos, y se repite. Si todos pueden terminar, el estado es seguro y se concede; si no, se deshace la simulación y el proceso espera." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s085-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s085-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s085-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s085-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s085-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s085-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">DECIDIR UNA PETICIÓN CON EL ALGORITMO DEL BANQUERO</text>
+<rect x="250.0" y="44.0" width="260.0" height="40.0" rx="6" class="c-fis"/>
+<text x="380.0" y="68.0" class="t t-s t-b" text-anchor="middle">Petición del proceso Pi: pedir</text>
+<line x1="380.0" y1="86.0" x2="380.0" y2="106.0" class="ln" marker-end="url(#s085-m)"/>
+<rect x="250.0" y="108.0" width="260.0" height="44.0" rx="6" class="c-red"/>
+<text x="380.0" y="134.0" class="t t-s t-b" text-anchor="middle">¿pedir ≤ necesidad de Pi?</text>
+<line x1="510.0" y1="130.0" x2="600.0" y2="130.0" class="ln" marker-end="url(#s085-m)"/>
+<text x="555.0" y="122.0" class="t t-s t-b" text-anchor="middle">no</text>
+<rect x="602.0" y="112.0" width="220.0" height="36.0" rx="6" class="c-apl"/>
+<text x="712.0" y="134.0" class="t t-s t-b" text-anchor="middle">Error: rechazar</text>
+<line x1="380.0" y1="154.0" x2="380.0" y2="176.0" class="ln" marker-end="url(#s085-m)"/>
+<text x="390.0" y="170.0" class="t t-s t-b" text-anchor="start">sí</text>
+<rect x="250.0" y="178.0" width="260.0" height="44.0" rx="6" class="c-red"/>
+<text x="380.0" y="204.0" class="t t-s t-b" text-anchor="middle">¿pedir ≤ disponible?</text>
+<line x1="510.0" y1="200.0" x2="600.0" y2="200.0" class="ln" marker-end="url(#s085-m)"/>
+<text x="555.0" y="192.0" class="t t-s t-b" text-anchor="middle">no</text>
+<rect x="602.0" y="182.0" width="220.0" height="36.0" rx="6" class="c-fis"/>
+<text x="712.0" y="204.0" class="t t-s t-b" text-anchor="middle">Pi espera</text>
+<line x1="380.0" y1="224.0" x2="380.0" y2="246.0" class="ln" marker-end="url(#s085-m)"/>
+<text x="390.0" y="240.0" class="t t-s t-b" text-anchor="start">sí</text>
+<rect x="250.0" y="248.0" width="260.0" height="50.0" rx="6" class="c-enl"/>
+<text x="380.0" y="270.0" class="t t-s t-b" text-anchor="middle">Concede en prueba</text>
+<text x="380.0" y="284.0" class="t t-xs t-m" text-anchor="middle">disp − pedir; asig + pedir; nec − pedir</text>
+<line x1="380.0" y1="300.0" x2="380.0" y2="322.0" class="ln" marker-end="url(#s085-m)"/>
+<rect x="250.0" y="324.0" width="260.0" height="44.0" rx="6" class="c-tra"/>
+<text x="380.0" y="350.0" class="t t-s t-b" text-anchor="middle">Algoritmo de seguridad</text>
+<line x1="380.0" y1="370.0" x2="380.0" y2="392.0" class="ln" marker-end="url(#s085-m)"/>
+<rect x="250.0" y="394.0" width="260.0" height="44.0" rx="6" class="c-red"/>
+<text x="380.0" y="420.0" class="t t-s t-b" text-anchor="middle">¿pueden terminar todos?</text>
+<line x1="250.0" y1="416.0" x2="150.0" y2="416.0" class="ln" marker-end="url(#s085-m)"/>
+<text x="200.0" y="408.0" class="t t-s t-b" text-anchor="middle">sí</text>
+<rect x="20.0" y="398.0" width="130.0" height="36.0" rx="6" class="c-enl"/>
+<text x="85.0" y="420.0" class="t t-s t-b" text-anchor="middle">Conceder de verdad</text>
+<line x1="510.0" y1="416.0" x2="600.0" y2="416.0" class="ln" marker-end="url(#s085-m)"/>
+<text x="555.0" y="408.0" class="t t-s t-b" text-anchor="middle">no</text>
+<rect x="602.0" y="388.0" width="220.0" height="56.0" rx="6" class="c-apl"/>
+<text x="712.0" y="413.0" class="t t-s t-b" text-anchor="middle">Deshacer la prueba</text>
+<text x="712.0" y="427.0" class="t t-xs t-m" text-anchor="middle">Pi espera</text>
+<text x="20.0" y="480.0" class="t t-s t-m" text-anchor="start">Seguridad: Work = disponible; mientras haya un Pj sin terminar con necesidad ≤ Work, Work = Work + asignado de Pj.</text>
+<text x="20.0" y="500.0" class="t t-s t-m" text-anchor="start">Si se agotan todos, estado seguro; si queda alguno sin poder terminar, inseguro.</text>
+</svg></div><figcaption><b>Cómo decide el banquero.</b> Un diagrama de flujo vertical. La petición pasa tres filtros: ¿excede la necesidad? (error, se rechaza), ¿excede lo disponible? (el proceso espera) y, tras conceder en prueba, ¿pueden terminar todos? Si sí, se concede de verdad; si no, se deshace la prueba y el proceso espera.</figcaption></figure><div class="prose"><p>Con los datos de arriba: <b>P1 pide (1, 0, 2)</b>. Hay recursos (3, 3, 2) y su necesidad es (1, 2, 2), así que pasa los dos primeros filtros. Concedida, el disponible queda en (2, 3, 0) y el estado sigue siendo seguro: <b>se concede</b>. <b>P4 pide (3, 3, 0)</b>: hay recursos y su necesidad lo permite, pero concedida el disponible bajaría a (0, 0, 2) y ningún proceso podría terminar (P3, el que menos necesita, quiere (0, 1, 1)). El estado sería inseguro: <b>se niega</b>, aunque haya recursos de sobra para atenderlo hoy. <b>P0 pide (0, 2, 0)</b>: queda (3, 1, 2), seguro (con la secuencia P3, P1, P2, P0, P4): <b>se concede</b>.</p></div><div class="lab" id="08-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El algoritmo del banquero paso a paso: decide si conceder una petición y mira si el estado sigue siendo seguro</h3></div><p class="hint">Con el estado inicial pulsa «P1 pide (1, 0, 2)», «P4 pide (3, 3, 0)» y «P0 pide (0, 2, 0)» y compara lo que dice cada comprobación. Concede la de P1 con el botón y vuelve a evaluar otras peticiones sobre el nuevo estado. Después inventa una: pide más de la necesidad, o más de lo disponible, y mira qué filtro la detiene.</p><style>
+[id="08-lab-2"] .so8b-tab{width:100%;border-collapse:collapse;font:500 .86rem var(--f-mono);text-align:center}
+[id="08-lab-2"] .so8b-tab th,[id="08-lab-2"] .so8b-tab td{padding:3px 6px;border-bottom:1px solid var(--line)}
+[id="08-lab-2"] .so8b-tab th{color:var(--muted);font-weight:600}
+[id="08-lab-2"] .so8b-tab td.n{text-align:left;font-weight:700}
+[id="08-lab-2"] .so8b-tab td.ped{background:var(--accent-soft);color:var(--accent);font-weight:700}
+[id="08-lab-2"] .so8b-tab td.ced{background:var(--warm-soft);color:var(--warm);font-weight:700}
+[id="08-lab-2"] .so8b-tab tr.fin td{color:var(--good);font-weight:700}
+[id="08-lab-2"] .so8b-v{display:flex;flex-wrap:wrap;gap:6px 18px;font:600 .88rem var(--f-mono)}
+[id="08-lab-2"] .so8b-v span{background:var(--paper);border-radius:6px;padding:3px 10px}
+[id="08-lab-2"] .so8b-pas{font:500 .82rem var(--f-mono);background:var(--paper);border-radius:8px;padding:6px 10px;display:grid;gap:2px}
+[id="08-lab-2"] .so8b-pas div.ok{color:var(--good)}
+[id="08-lab-2"] .so8b-pas div.mal{color:var(--warm);font-weight:700}
+[id="08-lab-2"] .so8b-req{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end}
+[id="08-lab-2"] .so8b-req label{display:grid;gap:3px;font:600 .8rem var(--f-display);color:var(--muted)}
+[id="08-lab-2"] .so8b-req input,[id="08-lab-2"] .so8b-req select{font:600 .9rem var(--f-mono);width:4.4em;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+[id="08-lab-2"] .so8b-req select{width:5em}
+</style>
+<div class="so8b-req">
+  <label>Proceso<select id="c08l2-p"><option value="0">P0</option><option value="1" selected>P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select></label>
+  <label>Pide A<input type="number" id="c08l2-a" min="0" max="10" value="1"></label>
+  <label>Pide B<input type="number" id="c08l2-b" min="0" max="10" value="0"></label>
+  <label>Pide C<input type="number" id="c08l2-c" min="0" max="10" value="2"></label>
+  <button type="button" class="primary" id="c08l2-go">Evaluar la petición</button>
+  <button type="button" id="c08l2-ap" disabled>Conceder (aplicar al estado)</button>
+</div>
+<div class="btns" role="group" aria-label="Peticiones de ejemplo">
+  <button type="button" data-q="1,1,0,2">P1 pide (1, 0, 2)</button>
+  <button type="button" data-q="4,3,3,0">P4 pide (3, 3, 0)</button>
+  <button type="button" data-q="0,0,2,0">P0 pide (0, 2, 0)</button>
+  <button type="button" id="c08l2-rs">Estado inicial</button>
+</div>
+<table class="so8b-tab" aria-label="Estado del sistema">
+  <thead><tr><th rowspan="2" style="text-align:left">Proceso</th><th colspan="3">Asignado</th><th colspan="3">Máximo</th><th colspan="3">Necesidad</th></tr><tr><th>A</th><th>B</th><th>C</th><th>A</th><th>B</th><th>C</th><th>A</th><th>B</th><th>C</th></tr></thead>
+  <tbody id="c08l2-tb"></tbody>
+</table>
+<div class="so8b-v" aria-hidden="true"><span id="c08l2-tot"></span><span id="c08l2-disp"></span></div>
+<div class="so8b-pas" id="c08l2-pas" aria-hidden="true"></div>
+<div class="readout texto" id="c08l2-out" aria-live="polite"></div>
+<p class="hint">Tres tipos de recurso, A, B y C, con 10, 5 y 7 unidades en total. La necesidad es lo que cada proceso aún puede pedir: máximo menos asignado. Un estado es seguro si existe un orden en que todos pueden terminar con lo que hay. El banquero concede una petición solo si, después de concederla, el estado sigue siendo seguro.</p></div><div class="prose"><p>El banquero es elegante, pero casi nadie lo usa en sistemas reales por tres razones: exige conocer de antemano el máximo de cada proceso, que casi nunca se sabe; supone un número fijo de procesos y de recursos; y es costoso, del orden de n²·m operaciones por cada petición (n procesos, m tipos de recurso). Sigue siendo la mejor forma de entender qué significa «seguro».</p></div></section>
+<section><h2>Detectar y recuperar: matar, revertir o ignorar (el algoritmo del avestruz)</h2><div class="prose"><p>La tercera estrategia es no impedir nada, dejar que el interbloqueo ocurra y <b>detectarlo</b> (<i>detection</i>). Si cada recurso tiene una sola unidad, basta construir el <b>grafo de espera</b> (<i>wait-for graph</i>), que es el de asignación sin los recursos (una flecha de P a Q si P espera algo que tiene Q) y buscar ciclos. Si hay varias unidades, se usa una variante del algoritmo del banquero que no necesita los máximos: parte de lo disponible y de las peticiones <b>actuales</b>, y los procesos que no pueden terminar con eso quedan marcados como interbloqueados. El sistema lo corre cada cierto tiempo, o cuando la CPU baja sospechosamente.</p><p>Detectarlo es la mitad: hay que <b>recuperarse</b>. Hay tres opciones:</p><ul><li><b>Matar procesos</b>: todos los del ciclo (drástico, pero seguro) o uno por uno hasta que el ciclo desaparezca, eligiendo la víctima por su costo (cuánto lleva calculado, cuántos recursos tiene).</li><li><b>Revertir</b> (<i>rollback</i>): volver a un punto anterior guardado y reintentar. Es lo que hacen las <b>bases de datos</b>: detectan el ciclo de esperas entre transacciones, eligen una <b>víctima</b>, deshacen su trabajo y le avisan, con un error como «<i>Deadlock found when trying to get lock; try restarting transaction</i>» (MySQL InnoDB) o «<i>deadlock detected</i>» (PostgreSQL). La aplicación debe reintentar.</li><li><b>Expropiar</b> recursos a un proceso para dárselos a otro, si el recurso lo permite.</li></ul><p>Y existe una cuarta opción, deliberadamente irónica: el <b>algoritmo del avestruz</b> (<i>ostrich algorithm</i>): meter la cabeza en la tierra e ignorar el problema. Es lo que hacen Unix, Linux y Windows con los interbloqueos de <b>procesos de usuario</b>: si dos programas se cuelgan entre sí, el sistema no hace nada; el usuario mata uno. El razonamiento es de costos: los interbloqueos son raros, detectarlos o evitarlos cuesta en cada operación, y es más barato que el humano reinicie de vez en cuando. En cambio, el <b>núcleo</b> sí es cuidadoso consigo mismo: usa jerarquías de cerrojos y herramientas como lockdep, porque un interbloqueo dentro del núcleo cuelga toda la máquina.</p></div><div class="ml"><b>En la práctica</b><p><b>Cómo mirar un interbloqueo de verdad.</b> Cuando un programa se cuelga sin gastar CPU, lo primero es pedirle a cada hilo dónde está parado. En Java, <code>jstack &lt;pid&gt;</code> (o <code>jcmd &lt;pid&gt; Thread.print</code>) vuelca las pilas de todos los hilos y, si encuentra un ciclo de cerrojos, lo dice con todas sus letras: «<i>Found one Java-level deadlock</i>». En Python, <code>py-spy dump --pid &lt;pid&gt;</code> y el módulo <code>faulthandler</code> muestran qué línea espera cada hilo. En C y C++, <code>gdb -p &lt;pid&gt;</code> con <code>thread apply all bt</code> muestra dónde espera cada hilo. En los tres casos se busca lo mismo: dos hilos, cada uno esperando un cerrojo que tiene el otro.</p></div></section>
+<section><h2><i>Livelock</i>, inanición e inversión de prioridad (el caso de la Mars Pathfinder, la herencia y el techo de prioridad están en Sistemas embebidos)</h2><div class="prose"><p>El interbloqueo tiene primos que se le parecen por fuera, pero necesitan otra cura:</p><ul><li><b>Livelock</b> (<i>bloqueo vivo</i>): los procesos <b>no están quietos, están ocupados</b>, pero no avanzan, porque cada uno reacciona a lo que hace el otro. Es el par de personas que se cruzan en un pasillo y se mueven al mismo lado una y otra vez. En software, es el hilo que toma un cerrojo, ve que no puede tomar el segundo, suelta el primero y reintenta, en sincronía con otro que hace lo mismo. A diferencia del interbloqueo, gasta CPU. La cura es romper la simetría con <b>retrocesos aleatorios</b> (<i>random backoff</i>): esperar un tiempo distinto cada vez, como hace Ethernet cuando dos tarjetas transmiten a la vez.</li><li><b>Inanición</b>: un proceso espera sin fin, <b>aunque el sistema avanza</b> para los demás. Pasa con un lector que nunca entra porque los escritores tienen preferencia, o con un proceso de baja prioridad. A diferencia del interbloqueo, no hay ciclo: es una política injusta. Se cura con el <b>envejecimiento</b> (<i>aging</i>: subir poco a poco la prioridad de quien lleva mucho esperando), colas justas o espera acotada.</li><li><b>Inversión de prioridad</b> (<i>priority inversion</i>): una tarea de <b>alta</b> prioridad espera un cerrojo que tiene una de <b>baja</b>, y una tercera de prioridad <b>media</b>, que no necesita el cerrojo, se adelanta a la baja y la deja sin CPU. Resultado: la alta espera, indirectamente, a la media. No hay ciclo ni se cuelga para siempre, pero la urgente llega tarde.</li></ul></div><figure class="fig fig-comparacion" id="08-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 360" style="min-width:720px" role="img" aria-label="Líneas de tiempo de la inversión de prioridad con tres tareas: alta, media y baja. La tarea baja toma un cerrojo. La alta despierta, pide el cerrojo y se bloquea. La media despierta, no necesita el cerrojo y, como tiene más prioridad que la baja, corre y deja a la baja sin CPU. La alta queda esperando indirectamente a la media. Con herencia de prioridad, la baja hereda la prioridad de la alta, termina su sección crítica y libera el cerrojo, y la alta corre sin esperar a la media." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s086-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s086-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s086-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s086-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s086-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s086-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">INVERSIÓN DE PRIORIDAD: LA URGENTE ESPERA A LA MEDIANA</text>
+<text x="150.0" y="54.0" class="t t-xs t-b t-m" text-anchor="start">SIN HERENCIA</text>
+<text x="20.0" y="80.0" class="t t-b" text-anchor="start">Alta</text>
+<rect x="150.0" y="64.0" width="560.0" height="24.0" rx="3" class="caja"/>
+<rect x="318.0" y="64.0" width="336.0" height="24.0" rx="2" class="c-fis"/>
+<text x="486.0" y="80.0" class="t t-xs" text-anchor="middle">bloqueada, espera a la baja y a la media</text>
+<rect x="654.0" y="64.0" width="56.0" height="24.0" rx="2" class="c-red"/>
+<text x="682.0" y="80.0" class="t t-xs" text-anchor="middle">corre</text>
+<text x="20.0" y="110.0" class="t t-b" text-anchor="start">Media</text>
+<rect x="150.0" y="94.0" width="560.0" height="24.0" rx="3" class="caja"/>
+<rect x="374.0" y="94.0" width="252.0" height="24.0" rx="2" class="c-apl"/>
+<text x="500.0" y="110.0" class="t t-xs" text-anchor="middle">corre y corre</text>
+<text x="20.0" y="140.0" class="t t-b" text-anchor="start">Baja</text>
+<rect x="150.0" y="124.0" width="560.0" height="24.0" rx="3" class="caja"/>
+<rect x="150.0" y="124.0" width="168.0" height="24.0" rx="2" class="c-enl"/>
+<text x="234.0" y="140.0" class="t t-xs" text-anchor="middle">toma el cerrojo</text>
+<rect x="318.0" y="124.0" width="56.0" height="24.0" rx="2" class="c-enl"/>
+<rect x="626.0" y="124.0" width="28.0" height="24.0" rx="2" class="c-enl"/>
+<text x="150.0" y="186.0" class="t t-xs t-b t-m" text-anchor="start">CON HERENCIA DE PRIORIDAD</text>
+<text x="20.0" y="212.0" class="t t-b" text-anchor="start">Alta</text>
+<rect x="150.0" y="196.0" width="560.0" height="24.0" rx="3" class="caja"/>
+<rect x="318.0" y="196.0" width="56.0" height="24.0" rx="2" class="c-fis"/>
+<text x="346.0" y="212.0" class="t t-xs" text-anchor="middle">espera</text>
+<rect x="374.0" y="196.0" width="56.0" height="24.0" rx="2" class="c-red"/>
+<text x="402.0" y="212.0" class="t t-xs" text-anchor="middle">corre</text>
+<text x="20.0" y="242.0" class="t t-b" text-anchor="start">Media</text>
+<rect x="150.0" y="226.0" width="560.0" height="24.0" rx="3" class="caja"/>
+<rect x="430.0" y="226.0" width="252.0" height="24.0" rx="2" class="c-apl"/>
+<text x="556.0" y="242.0" class="t t-xs" text-anchor="middle">corre</text>
+<text x="20.0" y="272.0" class="t t-b" text-anchor="start">Baja</text>
+<rect x="150.0" y="256.0" width="560.0" height="24.0" rx="3" class="caja"/>
+<rect x="150.0" y="256.0" width="168.0" height="24.0" rx="2" class="c-enl"/>
+<text x="234.0" y="272.0" class="t t-xs" text-anchor="middle">toma el cerrojo</text>
+<rect x="318.0" y="256.0" width="56.0" height="24.0" rx="2" class="c-enl"/>
+<text x="346.0" y="272.0" class="t t-xs" text-anchor="middle">hereda</text>
+<line x1="150.0" y1="290.0" x2="150.0" y2="296.0" class="ln"/>
+<text x="150.0" y="308.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="262.0" y1="290.0" x2="262.0" y2="296.0" class="ln"/>
+<text x="262.0" y="308.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="374.0" y1="290.0" x2="374.0" y2="296.0" class="ln"/>
+<text x="374.0" y="308.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="486.0" y1="290.0" x2="486.0" y2="296.0" class="ln"/>
+<text x="486.0" y="308.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="598.0" y1="290.0" x2="598.0" y2="296.0" class="ln"/>
+<text x="598.0" y="308.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="710.0" y1="290.0" x2="710.0" y2="296.0" class="ln"/>
+<text x="710.0" y="308.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<text x="20.0" y="336.0" class="t t-s t-m" text-anchor="start">Sin herencia, la alta espera a la baja y la baja espera a la media: la prioridad se invirtió. La herencia y el techo de prioridad están en Sistemas embebidos e IoT.</text>
+</svg></div><figcaption><b>Inversión de prioridad.</b> Dos líneas de tiempo con tres tareas: alta, media y baja. Arriba, sin herencia: la baja toma el cerrojo, la alta lo pide y se bloquea, la media despierta y corre largo rato porque tiene más prioridad que la baja, y la alta espera a las dos. Abajo, con herencia de prioridad: la baja hereda la prioridad de la alta, termina enseguida su sección crítica y la alta corre antes de que la media tenga turno.</figcaption></figure><div class="prose"><p>La solución es la <b>herencia de prioridad</b> (<i>priority inheritance</i>): mientras la baja tiene un cerrojo que pide una más alta, se le sube temporalmente la prioridad a la de la alta, para que la media no se le adelante, y recupera la suya al soltarlo. El caso más famoso fue el de la sonda <i>Mars Pathfinder</i> en 1997, que se reiniciaba sola por una inversión de prioridad y se arregló desde la Tierra activando la herencia; los detalles, junto con el techo de prioridad, están en <a href="https://aaramirez.github.io/sistemas-embebidos/temario.html" target="_blank" rel="noopener">Sistemas embebidos e IoT</a>.</p></div><div class="caso"><b>Un caso real</b><p>Un caso típico en una aplicación de inventario: la venta toma primero la fila de la venta y luego la del producto, y el reabastecimiento toma primero la del producto y luego la de la entrada. Casi nunca coinciden, pero de vez en cuando dos transacciones se cruzan, y la base de datos aborta una con un error de interbloqueo que el usuario ve como un «error al vender». El arreglo no toca la base de datos: basta con que las dos operaciones tomen las filas siempre en el mismo orden. Es el orden global de cerrojos aplicado a filas.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un <b>interbloqueo</b> exige cuatro condiciones a la vez: <b>exclusión mutua</b>, <b>retener y esperar</b>, <b>sin expropiación</b> y <b>espera circular</b>. Se ve en el <b>grafo de asignación</b>: un ciclo con una unidad por recurso es un interbloqueo. Se puede <b>prevenir</b> rompiendo una condición, y la más barata es el <b>orden global de cerrojos</b>; se puede <b>evitar</b> con el <b>algoritmo del banquero</b>, que concede solo si el estado resultante es <b>seguro</b>, pero necesita conocer los máximos; y se puede <b>detectar</b> y recuperar matando, revirtiendo (como las bases de datos) o, en la mayoría de los sistemas, <b>ignorar</b> el problema, el algoritmo del avestruz. Hay primos distintos: el <i>livelock</i>, que gasta CPU sin avanzar; la inanición, que es una política injusta; y la inversión de prioridad, que se arregla con herencia. Basta con romper una condición, y el orden global de cerrojos es la más barata.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuáles son las cuatro condiciones de Coffman y cuántas hay que romper para evitar el interbloqueo?</summary><p>Exclusión mutua, retener y esperar, sin expropiación y espera circular. Basta con romper una, porque deben cumplirse las cuatro a la vez.</p></details><details><summary>En un grafo de asignación donde cada recurso tiene una sola unidad, ¿qué significa que haya un ciclo?</summary><p>Hay un interbloqueo: cada proceso del ciclo espera un recurso que tiene el siguiente, y ninguno puede avanzar para liberarlo. Si el grafo no tiene ciclo, no hay interbloqueo.</p></details><details><summary>¿Por qué es seguro el estado inicial del banquero con 10, 5 y 7 unidades y qué orden lo demuestra?</summary><p>Porque con lo disponible, (3, 3, 2), P1 puede terminar y devolver (2, 0, 0); luego pueden P3, P4, P0 y P2, en ese orden. Existe un orden en que todos terminan.</p></details><details><summary>P4 pide (3, 3, 0) y hay recursos para dárselo. ¿Por qué el banquero lo niega?</summary><p>Porque concedida, el disponible quedaría en (0, 0, 2) y ningún proceso podría terminar con eso: el estado sería inseguro, y el banquero solo concede si el estado resultante es seguro.</p></details><details><summary>¿Por qué el orden global de cerrojos evita el interbloqueo, y por qué es la técnica más usada?</summary><p>Porque si todos los hilos toman los cerrojos en el mismo orden, nadie puede esperar un cerrojo menor mientras tiene uno mayor, así que no se forma un ciclo (se rompe la espera circular). Es la más usada porque no cuesta tiempo de ejecución, solo disciplina de código.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo detecta Linux las tareas colgadas con el detector <code>hung_task</code>, y qué imprime cuando encuentra una?<small>Pista: busca «Linux hung_task_timeout_secs khungtaskd».</small></li><li>¿Qué es el protocolo de dos fases (<i>two-phase locking</i>) de las bases de datos y cómo se relaciona con los interbloqueos?<small>Pista: busca «two-phase locking deadlock detection wait-for graph transactions».</small></li><li>¿Qué es el techo de prioridad (<i>priority ceiling</i>) y en qué se diferencia de la herencia de prioridad?<small>Pista: busca «priority ceiling protocol Sha Rajkumar Lehoczky».</small></li><li>¿Cómo evita Go los interbloqueos de canales y qué es su detector «all goroutines are asleep»?<small>Pista: busca «Go fatal error all goroutines are asleep deadlock».</small></li><li>¿Qué es un cerrojo sin espera (<i>wait-free</i>) y en qué se diferencia de uno sin cerrojos (<i>lock-free</i>)?<small>Pista: busca «wait-free lock-free obstruction-free progress guarantees».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Common Concurrency Problems» <small>interbloqueos reales en programas reales y cómo se previenen, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Deadlock_%28computer_science%29" target="_blank" rel="noopener">Wikipedia, «Deadlock (computer science)» <small>las cuatro condiciones de Coffman y las estrategias de tratamiento, con las referencias originales, en inglés</small></a><a class="vid" href="https://docs.kernel.org/locking/lockdep-design.html" target="_blank" rel="noopener">Documentación del núcleo Linux: Runtime locking correctness validator <small>cómo lockdep vigila el orden de los cerrojos, en inglés</small></a><a class="vid" href="https://www.cs.utexas.edu/~EWD/ewd01xx/EWD108.PDF" target="_blank" rel="noopener">Edsger Dijkstra, «Een algorithme ter voorkoming van de dodelijke omarming» <small>el manuscrito original del algoritmo del banquero, en neerlandés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="08-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const NP=['P1','P2','P3'],NR=['R1','R2','R3'];
+let H,W,reg,guion,gi,hist;
+const GU={
+  opuesto:[[0,0,'pide'],[1,1,'pide'],[0,1,'pide'],[1,0,'pide']],
+  mismo:[[0,0,'pide'],[1,0,'pide'],[0,1,'pide'],[0,1,'libera'],[0,0,'libera'],[1,1,'pide']]
+};
+function reset(){H=[-1,-1,-1];W=[-1,-1,-1];reg=[];guion=null;gi=0;pinta('Estado inicial: nada asignado.');}
+function log(s){reg.unshift(s);}
+function pide(p,r){
+  if(W[p]!==-1){log(NP[p]+' está bloqueado: no puede pedir.');return 'blq';}
+  if(H[r]===p){log(NP[p]+' ya tiene '+NR[r]+'.');return 'ya';}
+  if(H[r]===-1){H[r]=p;log(NP[p]+' pide '+NR[r]+': libre, se le asigna.');return 'ok';}
+  W[p]=r;log(NP[p]+' pide '+NR[r]+': lo tiene '+NP[H[r]]+', espera.');return 'espera';
+}
+function libera(p,r){
+  if(W[p]!==-1){log(NP[p]+' está bloqueado: no puede liberar.');return 'blq';}
+  if(H[r]!==p){log(NP[p]+' no tiene '+NR[r]+'.');return 'no';}
+  H[r]=-1;log(NP[p]+' libera '+NR[r]+'.');
+  for(let q=0;q<3;q++)if(W[q]===r){H[r]=q;W[q]=-1;log(NR[r]+' pasa a '+NP[q]+', que esperaba.');break;}
+  return 'ok';
+}
+function mata(p){
+  log(NP[p]+' termina: suelta lo que tenía.');
+  if(W[p]!==-1)W[p]=-1;
+  for(let r=0;r<3;r++)if(H[r]===p){H[r]=-1;for(let q=0;q<3;q++)if(W[q]===r&&q!==p){H[r]=q;W[q]=-1;log(NR[r]+' pasa a '+NP[q]+', que esperaba.');break;}}
+}
+function ciclo(){
+  // grafo de espera: p -> q si p espera un recurso que tiene q
+  for(let s=0;s<3;s++){
+    const vis=[];let p=s;
+    while(p!==-1&&!vis.includes(p)){vis.push(p);p=W[p]===-1?-1:H[W[p]];}
+    if(p!==-1){return vis.slice(vis.indexOf(p));}
+  }
+  return null;
+}
+function pos(){return {p:[[110,70],[310,70],[510,70]],r:[[110,230],[310,230],[510,230]]};}
+function flecha(x1,y1,x2,y2,ci,pet,rp,rr){
+  // acorta los extremos al borde de las figuras
+  const dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;
+  const a=[x1+ux*rp,y1+uy*rp],b=[x2-ux*rr,y2-uy*rr];
+  const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,off=pet?22:-22,cx=mx-uy*off,cy=my+ux*off;
+  return '<path class="e'+(pet?' pet':'')+(ci?' ci':'')+'" d="M'+a[0].toFixed(1)+' '+a[1].toFixed(1)+' Q'+cx.toFixed(1)+' '+cy.toFixed(1)+' '+b[0].toFixed(1)+' '+b[1].toFixed(1)+'" marker-end="url(#c08l1-m'+(ci?'c':'n')+')"/>';
+}
+function pinta(extra){
+  const cy=ciclo(),P=pos(),en=new Set();
+  if(cy){cy.forEach(p=>{en.add('w'+p);en.add('h'+W[p]);});}
+  let s='<defs><marker id="c08l1-mn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="mk"/></marker><marker id="c08l1-mc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="mk ci"/></marker></defs>';
+  for(let p=0;p<3;p++)if(W[p]!==-1){const r=W[p];s+=flecha(P.p[p][0],P.p[p][1],P.r[r][0],P.r[r][1],en.has('w'+p),true,26,24);}
+  for(let r=0;r<3;r++)if(H[r]!==-1){const p=H[r];s+=flecha(P.r[r][0],P.r[r][1],P.p[p][0],P.p[p][1],en.has('h'+r),false,24,26);}
+  for(let p=0;p<3;p++){const mu=cy&&cy.includes(p);s+='<circle class="p'+(mu?' mu':W[p]!==-1?' bq':'')+'" cx="'+P.p[p][0]+'" cy="'+P.p[p][1]+'" r="26"/><text x="'+P.p[p][0]+'" y="'+(P.p[p][1]+5)+'" text-anchor="middle">'+NP[p]+'</text>';
+    s+='<text class="s" x="'+P.p[p][0]+'" y="'+(P.p[p][1]-34)+'" text-anchor="middle">'+(mu?'interbloqueado':W[p]!==-1?'espera '+NR[W[p]]:'activo')+'</text>';}
+  for(let r=0;r<3;r++){s+='<rect class="r" x="'+(P.r[r][0]-24)+'" y="'+(P.r[r][1]-24)+'" width="48" height="48" rx="6"/><text x="'+P.r[r][0]+'" y="'+(P.r[r][1]+5)+'" text-anchor="middle">'+NR[r]+'</text>';
+    s+='<text class="s" x="'+P.r[r][0]+'" y="'+(P.r[r][1]+44)+'" text-anchor="middle">'+(H[r]===-1?'libre':'de '+NP[H[r]])+'</text>';}
+  $('#c08l1-svg').innerHTML=s;
+  $('#c08l1-al').hidden=!cy;
+  $('#c08l1-reg').innerHTML=reg.slice(0,30).map(x=>'<div>'+x+'</div>').join('');
+  let m=extra||'';
+  if(cy)m='Ciclo: '+cy.map(p=>NP[p]).join(' espera a ')+' espera a '+NP[cy[0]]+'. Cada uno tiene lo que el siguiente necesita, y ninguno puede soltarlo porque está bloqueado. Prueba «Termina el proceso» para romper el ciclo.';
+  else if(!m)m='Sin ciclo: el estado es seguro de seguir. ';
+  if(!cy&&W.some(w=>w!==-1)&&!extra)m+=' Hay procesos esperando, pero la espera termina cuando quien tiene el recurso lo libera.';
+  $('#c08l1-out').innerHTML='<span>'+m+'</span>';
+}
+function aplica(p,r,op){
+  const k=op==='pide'?pide(p,r):libera(p,r);
+  pinta(k==='blq'?NP[p]+' está bloqueado esperando '+NR[W[p]]+': no puede hacer nada hasta que se lo den.':null);
+}
+$('#c08l1-pide').addEventListener('click',()=>aplica(+$('#c08l1-p').value,+$('#c08l1-r').value,'pide'));
+$('#c08l1-lib').addEventListener('click',()=>aplica(+$('#c08l1-p').value,+$('#c08l1-r').value,'libera'));
+$('#c08l1-mata').addEventListener('click',()=>{mata(+$('#c08l1-p').value);pinta('Se terminó el proceso elegido y soltó sus recursos.');});
+$('#c08l1-rs').addEventListener('click',reset);
+function cargaGuion(k){reset();guion=GU[k];gi=0;pinta('Guion cargado. Pulsa «Siguiente paso del guion» para ejecutar cada operación.');}
+$('#c08l1-g1').addEventListener('click',()=>cargaGuion('opuesto'));
+$('#c08l1-g2').addEventListener('click',()=>cargaGuion('mismo'));
+$('#c08l1-sig').addEventListener('click',()=>{
+  if(!guion||gi>=guion.length){pinta(guion?'El guion terminó.':'Elige primero un guion.');return;}
+  const [p,r,op]=guion[gi++];
+  op==='pide'?pide(p,r):libera(p,r);
+  pinta();
+});
+reset();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="08-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const TOT=[10,5,7],MAX=[[7,5,3],[3,2,2],[9,0,2],[2,2,2],[4,3,3]];
+const ASG0=[[0,1,0],[2,0,0],[3,0,2],[2,1,1],[0,0,2]];
+let ASG,pend=null,marca=null;
+const ve=v=>'('+v.join(', ')+')';
+const le=(a,b)=>a.every((x,i)=>x<=b[i]);
+const sum=(a,b)=>a.map((x,i)=>x+b[i]),res=(a,b)=>a.map((x,i)=>x-b[i]);
+function disp(A){return TOT.map((t,k)=>t-A.reduce((s,r)=>s+r[k],0));}
+function need(A){return MAX.map((m,i)=>res(m,A[i]));}
+function seguro(A){
+  const N=need(A),n=5;let w=disp(A),fin=Array(n).fill(false),seq=[],pasos=[],st=0;
+  while(seq.length<n){
+    let f=false;
+    for(let k=0;k<n;k++){const j=(st+k)%n;
+      if(!fin[j]&&le(N[j],w)){const w2=sum(w,A[j]);pasos.push('P'+j+': necesita '+ve(N[j])+' ≤ '+ve(w)+'; al terminar devuelve '+ve(A[j])+' → '+ve(w2));w=w2;fin[j]=true;seq.push(j);st=(j+1)%n;f=true;break;}}
+    if(!f)break;
+  }
+  return {ok:seq.length===n,seq,pasos,w,fin,N,rest:[...Array(n).keys()].filter(j=>!fin[j])};
+}
+function tabla(){
+  const N=need(ASG),s=seguro(ASG);
+  $('#c08l2-tb').innerHTML=ASG.map((a,i)=>'<tr class="'+(s.ok?'':'')+'"><td class="n">P'+i+'</td>'+a.map((x,k)=>'<td'+(marca&&marca.i===i&&marca.v[k]?' class="ped"':'')+'>'+x+'</td>').join('')+MAX[i].map(x=>'<td>'+x+'</td>').join('')+N[i].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('');
+  $('#c08l2-tot').textContent='Total '+ve(TOT);$('#c08l2-disp').textContent='Disponible '+ve(disp(ASG));
+  return s;
+}
+function reset(){ASG=ASG0.map(r=>r.slice());pend=null;marca=null;$('#c08l2-ap').disabled=true;const s=tabla();
+  $('#c08l2-pas').innerHTML='<div><b>Estado actual: '+(s.ok?'SEGURO':'NO SEGURO')+'.</b> Orden de terminación: '+s.seq.map(j=>'P'+j).join(', ')+'</div>'+s.pasos.map(x=>'<div class="ok">'+x+'</div>').join('');
+  $('#c08l2-out').innerHTML='<span>Estado inicial seguro: con lo que hay (3, 3, 2) los procesos pueden terminar en el orden '+s.seq.map(j=>'P'+j).join(', ')+'. Evalúa una petición.</span>';
+}
+function evalua(){
+  const i=+$('#c08l2-p').value,rq=['a','b','c'].map(k=>Math.max(0,Math.round(+$('#c08l2-'+k).value||0)));
+  const N=need(ASG),D=disp(ASG);let h='',m='';pend=null;marca={i,v:rq};
+  $('#c08l2-ap').disabled=true;
+  const pr='P'+i+' pide '+ve(rq)+'.';
+  if(!le(rq,N[i])){
+    h='<div class="mal">1. ¿Pide '+ve(rq)+' ≤ su necesidad '+ve(N[i])+'? NO: pidió más de lo que declaró como máximo. Se rechaza.</div>';
+    m=pr+' Excede su necesidad máxima: error del proceso, se rechaza.';
+  }else{
+    h='<div class="ok">1. ¿'+ve(rq)+' ≤ necesidad '+ve(N[i])+'? Sí.</div>';
+    if(!le(rq,D)){
+      h+='<div class="mal">2. ¿'+ve(rq)+' ≤ disponible '+ve(D)+'? NO: no hay recursos suficientes ahora. P'+i+' tiene que esperar.</div>';
+      m=pr+' No hay recursos disponibles: espera.';
+    }else{
+      h+='<div class="ok">2. ¿'+ve(rq)+' ≤ disponible '+ve(D)+'? Sí.</div>';
+      const T=ASG.map(r=>r.slice());T[i]=sum(T[i],rq);
+      const s=seguro(T);
+      h+='<div>3. Concesión de prueba: disponible pasaría a '+ve(disp(T))+' y la necesidad de P'+i+' a '+ve(need(T)[i])+'.</div>';
+      h+='<div>4. ¿El estado resultante es seguro?</div>'+s.pasos.map(x=>'<div class="ok">   '+x+'</div>').join('');
+      if(s.ok){
+        h+='<div class="ok"><b>SEGURO.</b> Orden: '+s.seq.map(j=>'P'+j).join(', ')+'. Se concede.</div>';
+        m=pr+' El estado seguiría siendo seguro (orden '+s.seq.map(j=>'P'+j).join(', ')+'): <b>se concede</b>. Pulsa «Conceder» para aplicarla.';
+        pend=T;$('#c08l2-ap').disabled=false;
+      }else{
+        h+='<div class="mal"><b>NO SEGURO.</b> Con disponible '+ve(s.w)+' ninguno de '+s.rest.map(j=>'P'+j).join(', ')+' puede terminar. Se niega, aunque haya recursos ahora.</div>';
+        m=pr+' Hay recursos, pero el estado no sería seguro: <b>se niega</b> y P'+i+' espera.';
+      }
+    }
+  }
+  tabla();
+  $('#c08l2-pas').innerHTML=h;
+  $('#c08l2-out').innerHTML='<span>'+m+'</span>';
+}
+$('#c08l2-go').addEventListener('click',evalua);
+$('#c08l2-ap').addEventListener('click',()=>{
+  if(!pend)return;ASG=pend;pend=null;marca=null;$('#c08l2-ap').disabled=true;const s=tabla();
+  $('#c08l2-pas').innerHTML='<div><b>Petición concedida. Estado actual: '+(s.ok?'SEGURO':'NO SEGURO')+'.</b> Orden de terminación: '+s.seq.map(j=>'P'+j).join(', ')+'</div>'+s.pasos.map(x=>'<div class="ok">'+x+'</div>').join('');
+  $('#c08l2-out').innerHTML='<span>Petición aplicada. El disponible ahora es '+ve(disp(ASG))+' y un orden seguro es '+s.seq.map(j=>'P'+j).join(', ')+'. Prueba otra petición.</span>';
+});
+raiz.querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',()=>{
+  const [i,a,bb,c]=b.dataset.q.split(',');
+  $('#c08l2-p').value=i;$('#c08l2-a').value=a;$('#c08l2-b').value=bb;$('#c08l2-c').value=c;evalua();
+}));
+$('#c08l2-rs').addEventListener('click',reset);
+reset();
+})();
+</script>
+</body>
+</html>

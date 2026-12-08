@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Procesos · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="procesos">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 03 DE 14</span><h1>Procesos: un programa en ejecución</h1><p class="lede">En el capítulo anterior el programa de la lista le pidió al núcleo que escribiera en la consola y que lo terminara. Ahora el núcleo aprende a crear programas: la consola va a lanzar a `lista` como un proceso propio, con su memoria, su ficha en una tabla y un estado que cambia mientras compite por el procesador. Este capítulo sigue la vida de un proceso, de `fork` a `wait`, y lo que pasa cuando el núcleo lo deja para atender a otro.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Programa frente a proceso: código en disco y ejecución en memoria</h2><div class="prose"><p>Un <b>programa</b> (<i>program</i>) es un archivo en disco: instrucciones y datos iniciales, quieto. Un <b>proceso</b> (<i>process</i>) es ese programa <b>en ejecución</b>: sus instrucciones cargadas en memoria, el contador de programa que dice por cuál va, los registros, los archivos que abrió y un estado. El programa de la lista, el que suma [3, 7, 1, 9, 5], es un archivo de 8 instrucciones que ejecuta 33 con sus 5 números; cada vez que la consola lo lanza nace un proceso distinto.</p></div><div class="analogia"><b>Imagínalo así</b><p>Una receta de cocina es un programa: papel, quieta, igual para quien la lea. Un proceso es un cocinero <b>cocinando</b> esa receta: tiene los ingredientes sobre la mesa, un dedo apuntando al paso en que va y una olla a medio hervir. Dos cocineros pueden preparar la misma receta a la vez y cada uno estará en un paso distinto con sus propios ingredientes; y un mismo cocinero puede dejar una receta a medias para atender el teléfono, siempre que anote en qué paso iba.</p></div><div class="prose"><p>La diferencia tiene consecuencias prácticas. Abre dos ventanas de la terminal: es el mismo programa, pero hay dos procesos, cada uno con su directorio actual, sus variables de entorno y su historial. Y el núcleo no distingue «programa» de «proceso» en su contabilidad: lo único que administra son procesos. Cada uno tiene un <b>identificador de proceso</b> o <b>PID</b> (<i>Process Identifier</i>), un número que el núcleo asigna al crearlo y con el que se le nombra en todas las llamadas.</p><p>En el sistema de juguete, a partir de este capítulo, el núcleo lanza <code>init</code> (PID 1) al terminar de arrancar, y este lanza a la <code>consola</code> (PID 2); en el <a href="01-que-hace-un-sistema-operativo.html">capítulo 1</a> el juguete aún no tenía procesos. Así existen dos. Cuando escribes <code>lista</code> en la consola, nace el PID 3. En un sistema real pasa lo mismo: en Linux el primer proceso es el PID 1 (hoy casi siempre <code>systemd</code>), y en Windows el proceso <code>System</code> tiene el PID 4.</p></div></section>
+<section><h2>El espacio de direcciones: texto, datos, montículo y pila</h2><div class="prose"><p>Cada proceso cree que tiene toda la memoria para él. A lo que ve se le llama <b>espacio de direcciones</b> (<i>address space</i>), y casi todos los sistemas lo organizan en las mismas cuatro regiones:</p><ul><li>el <b>texto</b> (<i>text</i>), o código: las instrucciones del programa, de solo lectura;</li><li>los <b>datos</b> (<i>data</i>): las variables globales y las constantes, con valor inicial o sin él;</li><li>el <b>montículo</b> (<i>heap</i>): la memoria que el programa pide mientras corre, con <code>malloc</code> o <code>new</code>, y que crece hacia las direcciones altas;</li><li>la <b>pila</b> (<i>stack</i>): los marcos de las llamadas a funciones y las variables locales, que crece hacia las direcciones bajas. Cómo funciona está en el capítulo <a href="https://aaramirez.github.io/arquitectura-del-computador/07-funciones-y-pila.html" target="_blank" rel="noopener">7 de Arquitectura del computador</a>.</li></ul><p>En un ejecutable de Linux, el archivo ELF (<i>Executable and Linkable Format</i>, formato ejecutable y enlazable) trae el texto y los datos con valor inicial; el montículo y la pila nacen vacíos cuando el núcleo crea el proceso.</p><p>En el sistema de juguete, cada proceso ve <b>direcciones virtuales de 16 bits</b>: 4 bits de número de página y 12 de desplazamiento, así que su espacio es de 16 páginas de 4 KiB, 64 KiB en total. El texto empieza en 0x0000, los datos en 0x1000, el montículo en 0x2000 y crece hacia arriba, y la pila arranca en 0xFFFF, en la página 0xF, y crece hacia abajo. Una dirección como 0x2ABC es la página 0x2, desplazamiento 0xABC. El programa de la lista cabe entero en la página 0: el código desde 0x0000 y la lista desde 0x0100.</p></div><figure class="fig fig-mapa" id="03-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 540" style="min-width:700px" role="img" aria-label="Espacio de direcciones de un proceso del sistema de juguete, de 16 bits: 16 páginas de 4 KiB. La página 0, desde 0x0000, guarda el texto, el código, con el programa lista y su lista en 0x0100. La página 1, desde 0x1000, los datos. El montículo empieza en 0x2000 y crece hacia arriba. La pila empieza en 0xFFFF, en la página 0xF, y crece hacia abajo. Entre el montículo y la pila queda espacio libre. Ejemplo: la dirección 0x2ABC es la página 2, desplazamiento 0xABC." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s03d1-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s03d1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ESPACIO DE DIRECCIONES DE UN PROCESO DEL JUGUETE (16 BITS)</text>
+<rect x="150" y="44" width="230" height="28" rx="6" class="c-red"/>
+<text x="265" y="62" class="t t-s t-b" text-anchor="middle">página 0 · texto</text>
+<rect x="150" y="72" width="230" height="28" rx="6" class="c-enl"/>
+<text x="265" y="90" class="t t-s t-b" text-anchor="middle">página 1 · datos</text>
+<rect x="150" y="100" width="230" height="28" rx="6" class="c-fis"/>
+<text x="265" y="118" class="t t-s t-b" text-anchor="middle">página 2 · montículo</text>
+<rect x="150" y="128" width="230" height="28" rx="6" class="c-fis"/>
+<text x="265" y="146" class="t t-s t-b" text-anchor="middle">página 3 · montículo</text>
+<rect x="150" y="156" width="230" height="308" rx="6" class="caja apagado"/>
+<text x="265" y="314" class="t t-s t-b" text-anchor="middle">páginas 4 a 14 · libres</text>
+<rect x="150" y="464" width="230" height="28" rx="6" class="c-apl"/>
+<text x="265" y="482" class="t t-s t-b" text-anchor="middle">página 15 (0xF) · pila</text>
+<text x="140" y="62" class="t t-s t-mono" text-anchor="end">0x0000</text>
+<text x="140" y="90" class="t t-s t-mono" text-anchor="end">0x1000</text>
+<text x="140" y="118" class="t t-s t-mono" text-anchor="end">0x2000</text>
+<text x="140" y="146" class="t t-s t-mono" text-anchor="end">0x3000</text>
+<text x="140" y="170" class="t t-s t-mono" text-anchor="end">0x4000</text>
+<text x="140" y="482" class="t t-s t-mono" text-anchor="end">0xF000</text>
+<text x="140" y="506" class="t t-s t-mono t-m" text-anchor="end">0xFFFF</text>
+<line x1="395" y1="110" x2="395" y2="196" class="ln s-fis" marker-end="url(#s03d1-fis)" style="stroke-width:1.8"/>
+<line x1="395" y1="484" x2="395" y2="424" class="ln s-apl" marker-end="url(#s03d1-apl)" style="stroke-width:1.8"/>
+<text x="405" y="158" class="t t-xs t-m" text-anchor="start">crece hacia direcciones altas</text>
+<text x="405" y="456" class="t t-xs t-m" text-anchor="start">crece hacia direcciones bajas</text>
+<text x="580" y="58" class="t t-s t-b k-red" text-anchor="start">texto: el código de lista</text>
+<text x="580" y="72" class="t t-xs t-m" text-anchor="start">desde 0x0000; la lista [3, 7, 1, 9, 5] en 0x0100</text>
+<text x="580" y="86" class="t t-s t-b k-enl" text-anchor="start">datos: variables globales</text>
+<text x="580" y="100" class="t t-xs t-m" text-anchor="start">desde 0x1000</text>
+<text x="580" y="114" class="t t-s t-b k-fis" text-anchor="start">montículo: lo que pide sbrk (cap. 9)</text>
+<text x="580" y="128" class="t t-xs t-m" text-anchor="start">desde 0x2000, hacia arriba</text>
+<text x="580" y="478" class="t t-s t-b k-apl" text-anchor="start">pila: llamadas y variables locales</text>
+<text x="580" y="492" class="t t-xs t-m" text-anchor="start">desde 0xFFFF, hacia abajo</text>
+<rect x="580" y="240" width="260" height="104" rx="6" class="caja"/>
+<text x="710" y="260" class="t t-xs t-b t-m" text-anchor="middle">UNA DIRECCIÓN DE 16 BITS</text>
+<text x="710" y="282" class="t t-s t-mono" text-anchor="middle">0x2ABC = 0010 1010 1011 1100</text>
+<text x="710" y="302" class="t t-xs" text-anchor="middle">página 0x2 (4 bits) y</text>
+<text x="710" y="316" class="t t-xs" text-anchor="middle">desplazamiento 0xABC (12 bits)</text>
+<text x="710" y="331" class="t t-xs t-m" text-anchor="middle">16 páginas × 4 KiB = 64 KiB por proceso</text>
+<text x="20" y="530" class="t t-xs t-m" text-anchor="start">El dibujo pone las direcciones bajas arriba. Cómo el núcleo logra esta vista para cada proceso se explica en el capítulo 9.</text>
+</svg></div><figcaption><b>El espacio de direcciones de un proceso del juguete.</b> Una columna de 16 páginas con las direcciones bajas arriba: la página 0 (texto, con la lista en 0x0100), la 1 (datos), las 2 y 3 como ejemplo de montículo, que crece hacia direcciones altas, once páginas libres, y la página 15 (0xF), de la pila, que crece hacia direcciones bajas. A la derecha, qué guarda cada región y cómo se parte la dirección 0x2ABC en página 2 y desplazamiento 0xABC.</figcaption></figure><div class="prose"><p>Dos procesos usan <b>las mismas direcciones</b> sin pisarse: la página 0 del PID 3 y la página 0 de otro proceso están en lugares distintos de la memoria física de 64 KiB. Esa traducción es un truco del hardware y del núcleo que se explica en el capítulo 9; hasta entonces basta con aceptar que el núcleo le da a cada proceso la vista de 16 bits y que lo que ve el proceso en 0x2000 no es lo que ve otro.</p></div></section>
+<section><h2>El bloque de control del proceso (PCB) y la tabla de procesos</h2><div class="prose"><p>Para administrar a un proceso, el núcleo necesita una ficha con todo lo suyo: el <b>bloque de control del proceso</b> o <b>PCB</b> (<i>Process Control Block</i>). Es una estructura de datos del núcleo, no del proceso: el proceso no la puede leer ni escribir. Contiene, como mínimo:</p><ul><li>el PID y el PID de su padre (<b>PPID</b>, <i>Parent PID</i>);</li><li>el <b>estado</b> (sección siguiente);</li><li>el contador de programa y los registros, que solo valen mientras el proceso <b>no</b> está en ejecución: son lo que el núcleo guardó la última vez que lo detuvo;</li><li>la información de memoria: en el juguete, a partir del capítulo 9, el puntero a su tabla de páginas;</li><li>los archivos abiertos, como una tabla de <b>descriptores de archivo</b> (<i>file descriptors</i>): números pequeños, 0 para la entrada, 1 para la salida y 2 para los errores;</li><li>el código de salida, cuando termina.</li></ul><p>Los PCB viven en una <b>tabla de procesos</b> (<i>process table</i>). La del juguete tiene <code>NPROC</code> = 8 entradas, así que el sistema no puede tener más de 8 procesos a la vez. Un PCB del juguete guarda el contador de programa y los registros <code>x1</code> a <code>x31</code> (el <code>x0</code> vale siempre cero): 32 palabras de 4 bytes, 128 bytes.</p></div><figure class="fig fig-esquema" id="03-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:700px" role="img" aria-label="La tabla de procesos del sistema de juguete, con 8 entradas, y el bloque de control de proceso, PCB, del PID 3. Entradas: 0 init PID 1 bloqueado, 1 consola PID 2 en ejecución, 2 lista PID 3 listo, y cinco libres. El PCB guarda: PID, PID del padre, estado, contador de programa y registros x1 a x31, que son 32 palabras o 128 bytes, tabla de páginas, descriptores de archivo y código de salida. En Linux es task_struct, en Windows EPROCESS y en xv6 struct proc." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s03d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA TABLA DE PROCESOS Y EL PCB DEL JUGUETE (NPROC = 8)</text>
+<text x="20" y="52" class="t t-s t-b" text-anchor="start">tabla de procesos</text>
+<text x="28" y="86" class="t t-s t-mono t-m" text-anchor="middle">0</text>
+<rect x="44" y="62" width="270" height="34" rx="6" class="c-fis"/>
+<text x="179" y="83" class="t t-s t-b" text-anchor="middle">PID 1 · init</text>
+<text x="300" y="83" class="t t-xs t-m" text-anchor="end">bloqueado</text>
+<text x="28" y="126" class="t t-s t-mono t-m" text-anchor="middle">1</text>
+<rect x="44" y="102" width="270" height="34" rx="6" class="c-enl"/>
+<text x="179" y="123" class="t t-s t-b" text-anchor="middle">PID 2 · consola</text>
+<text x="300" y="123" class="t t-xs t-m" text-anchor="end">en ejecución</text>
+<text x="28" y="166" class="t t-s t-mono t-m" text-anchor="middle">2</text>
+<rect x="44" y="142" width="270" height="34" rx="6" class="c-red"/>
+<text x="179" y="163" class="t t-s t-b" text-anchor="middle">PID 3 · lista</text>
+<text x="300" y="163" class="t t-xs t-m" text-anchor="end">listo</text>
+<text x="28" y="206" class="t t-s t-mono t-m" text-anchor="middle">3</text>
+<rect x="44" y="182" width="270" height="34" rx="6" class="caja apagado"/>
+<text x="179" y="203" class="t t-s t-b" text-anchor="middle">libre</text>
+<text x="28" y="246" class="t t-s t-mono t-m" text-anchor="middle">4</text>
+<rect x="44" y="222" width="270" height="34" rx="6" class="caja apagado"/>
+<text x="179" y="243" class="t t-s t-b" text-anchor="middle">libre</text>
+<text x="28" y="286" class="t t-s t-mono t-m" text-anchor="middle">5</text>
+<rect x="44" y="262" width="270" height="34" rx="6" class="caja apagado"/>
+<text x="179" y="283" class="t t-s t-b" text-anchor="middle">libre</text>
+<text x="28" y="326" class="t t-s t-mono t-m" text-anchor="middle">6</text>
+<rect x="44" y="302" width="270" height="34" rx="6" class="caja apagado"/>
+<text x="179" y="323" class="t t-s t-b" text-anchor="middle">libre</text>
+<text x="28" y="366" class="t t-s t-mono t-m" text-anchor="middle">7</text>
+<rect x="44" y="342" width="270" height="34" rx="6" class="caja apagado"/>
+<text x="179" y="363" class="t t-s t-b" text-anchor="middle">libre</text>
+<path d="M314 219 C 360 219, 360 160, 400 160" class="ln s-red" marker-end="url(#s03d2-red)" style="fill:none"/>
+<text x="322" y="246" class="t t-xs t-m" text-anchor="start">su PCB</text>
+<text x="410" y="52" class="t t-s t-b" text-anchor="start">PCB del PID 3 (lista)</text>
+<rect x="410" y="62" width="430" height="34" rx="6" class="c-red"/>
+<text x="424" y="83" class="t t-s t-b" text-anchor="start">pid</text>
+<text x="826" y="83" class="t t-s t-mono" text-anchor="end">3</text>
+<rect x="410" y="102" width="430" height="34" rx="6" class="c-red"/>
+<text x="424" y="123" class="t t-s t-b" text-anchor="start">ppid</text>
+<text x="826" y="123" class="t t-s t-mono" text-anchor="end">2 (la consola)</text>
+<rect x="410" y="142" width="430" height="34" rx="6" class="c-red"/>
+<text x="424" y="163" class="t t-s t-b" text-anchor="start">estado</text>
+<text x="826" y="163" class="t t-s t-mono" text-anchor="end">listo</text>
+<rect x="410" y="182" width="430" height="34" rx="6" class="c-enl"/>
+<text x="424" y="203" class="t t-s t-b" text-anchor="start">pc + x1…x31</text>
+<text x="826" y="203" class="t t-s t-mono" text-anchor="end">32 palabras = 128 B</text>
+<rect x="410" y="222" width="430" height="34" rx="6" class="c-fis"/>
+<text x="424" y="243" class="t t-s t-b" text-anchor="start">tabla de páginas</text>
+<text x="826" y="243" class="t t-s t-mono" text-anchor="end">(capítulo 9)</text>
+<rect x="410" y="262" width="430" height="34" rx="6" class="c-tra"/>
+<text x="424" y="283" class="t t-s t-b" text-anchor="start">descriptores de archivo</text>
+<text x="826" y="283" class="t t-s t-mono" text-anchor="end">0, 1 y 2 (la consola)</text>
+<rect x="410" y="302" width="430" height="34" rx="6" class="c-apl"/>
+<text x="424" y="323" class="t t-s t-b" text-anchor="start">código de salida</text>
+<text x="826" y="323" class="t t-s t-mono" text-anchor="end">— (aún no termina)</text>
+<text x="410" y="350" class="t t-xs t-m" text-anchor="start">Linux: struct task_struct · Windows: EPROCESS · xv6: struct proc.</text>
+<text x="410" y="366" class="t t-xs t-m" text-anchor="start">Los registros solo valen mientras el proceso no corre.</text>
+</svg></div><figcaption><b>La tabla de procesos y un PCB.</b> A la izquierda, las 8 entradas de la tabla del juguete: init (PID 1, bloqueado), la consola (PID 2, en ejecución), <code>lista</code> (PID 3, listo) y cinco libres. A la derecha, el PCB del PID 3 con sus siete campos, y debajo los nombres que recibe en tres sistemas reales.</figcaption></figure><div class="prose"><p>En Linux, el PCB es una estructura llamada <code>task_struct</code>, de varios kilobytes; en Windows, <code>EPROCESS</code> y <code>ETHREAD</code>; en xv6, el sistema de enseñanza del MIT para RISC-V (<i>Reduced Instruction Set Computer, Five</i>, quinta generación de computadores de conjunto reducido de instrucciones), <code>struct proc</code>, que cabe en una pantalla y es un buen primer código para leer.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lee el estado de un proceso por dentro</h3></div><p>Vas a mirar lo que el núcleo guarda de un proceso: su estado, su memoria y cuántas veces lo cambió de lugar. Son comandos de solo lectura y no modifican nada.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-Process -Id $PID | Select-Object Id, CPU, WorkingSet64, HandleCount, @{n='Hilos'; e={$_.Threads.Count}}</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>ps -o pid,ppid,state,rss,vsz,command -p $$</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>cat /proc/self/status</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>grep ctxt /proc/$$/status</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En Linux, <code>/proc/self/status</code> es el PCB del propio <code>cat</code>, que el núcleo muestra como un archivo. Busca <code>State</code>, <code>VmRSS</code> (memoria en uso) y <code>Threads</code>.</span></li><li><span><code>grep ctxt /proc/$$/status</code> mira a tu intérprete de comandos: <code>$$</code> es su PID. Córrelo dos veces, con unos segundos entre una y otra, tecleando algo en medio.</span></li></ol><p><b>Qué observar:</b> el estado de <code>cat</code> es <code>R (running)</code>: en Linux «listo» y «en ejecución» comparten la letra R. Tu intérprete está casi siempre en <code>S (sleeping)</code>, bloqueado esperando una tecla. Los cambios de contexto <b>voluntarios</b> (<code>voluntary_ctxt_switches</code>) son los de un proceso que se bloquea solo, como el intérprete al esperar una tecla; los <b>involuntarios</b> (<code>nonvoluntary_ctxt_switches</code>) son los de un proceso al que se le acabó el tiempo. En Windows y macOS ves la memoria y el número de hilos, pero el estado no sale en el mismo formato.</p></div></section>
+<section><h2>El diagrama de estados: nuevo, listo, en ejecución, bloqueado y terminado</h2><div class="prose"><p>Un proceso no está siempre corriendo: hay mucha más gente que procesadores. En cada momento está en uno de cinco <b>estados</b> (<i>states</i>):</p><ul><li><b>nuevo</b> (<i>new</i>): el núcleo creó su PCB y le está reservando memoria;</li><li><b>listo</b> (<i>ready</i>): tiene todo para correr y espera su turno de procesador;</li><li><b>en ejecución</b> (<i>running</i>): tiene el procesador ahora;</li><li><b>bloqueado</b> (<i>blocked</i> o <i>waiting</i>): no puede avanzar hasta que ocurra algo, como que termine una lectura de disco o que llegue una tecla;</li><li><b>terminado</b> (<i>terminated</i>): ya acabó, aunque su ficha puede seguir en la tabla un rato.</li></ul></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un banco con una sola ventanilla. Quien espera en la fila está <b>listo</b>: no le falta nada, solo turno. Quien está en la ventanilla está <b>en ejecución</b>. Si el cajero le dice «le falta un documento, vaya a la fotocopiadora», sale de la fila, y mientras está en la fotocopiadora está <b>bloqueado</b>: aunque la ventanilla quede libre, no puede pasar. Cuando vuelve con la copia no pasa directo a la ventanilla: se forma otra vez en la fila.</p></div><div class="prose"><p>Las flechas del diagrama son seis, y cada una la decide el núcleo:</p><ol class="steps"><li><span><b>Admitido</b> (<i>admitted</i>): nuevo a listo, cuando el PCB y la memoria están listos.</span></li><li><span><b>Despachado</b> (<i>dispatched</i>): listo a en ejecución, cuando el <b>planificador</b> (<i>scheduler</i>), la parte del núcleo que elige quién corre, le da el procesador.</span></li><li><span><b>Expropiado</b> (<i>preempted</i>): en ejecución a listo, cuando un temporizador interrumpe porque se acabó su <b>cuanto</b> (<i>time slice</i>), el tiempo máximo que puede tener el procesador de una vez. En el juguete el cuanto será de 2 ms; cómo se elige a quién despachar y cuánto dura el cuanto es el tema del capítulo 5.</span></li><li><span><b>Bloqueado</b>: en ejecución a bloqueado, cuando el proceso pide algo que tarda, como un <code>read</code> de disco.</span></li><li><span><b>Desbloqueado</b>: bloqueado a listo, cuando llega la interrupción que esperaba.</span></li><li><span><b>Terminado</b>: en ejecución a terminado, cuando llama a <code>exit</code>.</span></li></ol></div><figure class="fig fig-esquema" id="03-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 430" style="min-width:700px" role="img" aria-label="Diagrama de estados de un proceso. Cinco estados: nuevo, listo, en ejecución, bloqueado y terminado. Seis transiciones: 1, admitido, de nuevo a listo; 2, despachado, de listo a en ejecución; 3, expropiado por fin de cuanto, de en ejecución a listo; 4, bloqueado al pedir una lectura de disco, de en ejecución a bloqueado; 5, desbloqueado cuando el disco termina, de bloqueado a listo; 6, terminado con exit, de en ejecución a terminado. No existe la transición de bloqueado a en ejecución." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s03d3-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s03d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s03d3-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s03d3-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s03d3-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LOS CINCO ESTADOS DE UN PROCESO Y SUS SEIS TRANSICIONES</text>
+<rect x="20" y="150" width="130" height="60" rx="6" class="caja"/>
+<text x="85" y="178" class="t t-s t-b" text-anchor="middle">nuevo</text>
+<text x="85" y="193" class="t t-xs t-m" text-anchor="middle">se crea el PCB</text>
+<rect x="250" y="150" width="130" height="60" rx="6" class="c-red"/>
+<text x="315" y="178" class="t t-s t-b" text-anchor="middle">listo</text>
+<text x="315" y="193" class="t t-xs t-m" text-anchor="middle">espera el procesador</text>
+<rect x="490" y="150" width="130" height="60" rx="6" class="c-enl"/>
+<text x="555" y="178" class="t t-s t-b" text-anchor="middle">en ejecución</text>
+<text x="555" y="193" class="t t-xs t-m" text-anchor="middle">tiene el procesador</text>
+<rect x="710" y="150" width="130" height="60" rx="6" class="caja"/>
+<text x="775" y="178" class="t t-s t-b" text-anchor="middle">terminado</text>
+<text x="775" y="193" class="t t-xs t-m" text-anchor="middle">zombi hasta el wait</text>
+<rect x="370" y="330" width="130" height="60" rx="6" class="c-fis"/>
+<text x="435" y="358" class="t t-s t-b" text-anchor="middle">bloqueado</text>
+<text x="435" y="373" class="t t-xs t-m" text-anchor="middle">espera al disco</text>
+<line x1="150" y1="180" x2="246" y2="180" class="ln s-red" marker-end="url(#s03d3-red)" style="stroke-width:1.8"/>
+<text x="198" y="168" class="t t-s t-b k-red" text-anchor="middle">① admitido</text>
+<line x1="380" y1="165" x2="486" y2="165" class="ln s-enl" marker-end="url(#s03d3-enl)" style="stroke-width:1.8"/>
+<text x="433" y="153" class="t t-s t-b k-enl" text-anchor="middle">② despachado</text>
+<line x1="486" y1="196" x2="380" y2="196" class="ln s-apl" marker-end="url(#s03d3-apl)" style="stroke-width:1.8"/>
+<text x="433" y="216" class="t t-s t-b k-apl" text-anchor="middle">③ expropiado</text>
+<text x="433" y="230" class="t t-xs t-m" text-anchor="middle">(fin del cuanto)</text>
+<line x1="620" y1="180" x2="706" y2="180" class="ln s-tra" marker-end="url(#s03d3-tra)" style="stroke-width:1.8"/>
+<text x="663" y="168" class="t t-s t-b k-tra" text-anchor="middle">⑥ exit</text>
+<line x1="540" y1="212" x2="480" y2="326" class="ln s-fis" marker-end="url(#s03d3-fis)" style="stroke-width:1.8"/>
+<text x="545" y="280" class="t t-s t-b k-fis" text-anchor="start">④ pide lectura</text>
+<text x="545" y="294" class="t t-xs t-m" text-anchor="start">de disco</text>
+<line x1="380" y1="326" x2="320" y2="214" class="ln s-red" marker-end="url(#s03d3-red)" style="stroke-width:1.8"/>
+<text x="318" y="290" class="t t-s t-b k-red" text-anchor="end">⑤ el disco</text>
+<text x="318" y="304" class="t t-xs t-m" text-anchor="end">terminó</text>
+<rect x="20" y="270" width="210" height="50" rx="6" class="caja apagado"/>
+<text x="125" y="293" class="t t-xs t-b" text-anchor="middle">No hay bloqueado → ejecución:</text>
+<text x="125" y="308" class="t t-xs t-m" text-anchor="middle">tiene que pasar por listo</text>
+<text x="20" y="52" class="t t-xs t-m" text-anchor="start">Solo hay un procesador: a lo sumo un proceso está en ejecución.</text>
+<text x="20" y="68" class="t t-xs t-m" text-anchor="start">Cada flecha la decide el núcleo; el proceso solo pide ④ y ⑥.</text>
+</svg></div><figcaption><b>Los cinco estados y las seis transiciones.</b> Las cajas son los estados y las flechas numeradas, las transiciones: ① admitido (nuevo a listo), ② despachado (listo a en ejecución), ③ expropiado por fin de cuanto (en ejecución a listo), ④ lectura de disco (en ejecución a bloqueado), ⑤ el disco terminó (bloqueado a listo) y ⑥ <code>exit</code> (en ejecución a terminado). Abajo a la izquierda, la flecha que no existe: de bloqueado no se pasa a en ejecución.</figcaption></figure><div class="prose"><p>Fíjate en lo que <b>no</b> hay: un proceso bloqueado nunca pasa directo a ejecución, siempre pasa por listo, y solo el núcleo despacha. Y solo el proceso decide dos de las flechas (④ y ⑥, porque pide algo o termina); las demás las impone el núcleo.</p></div><div class="lab" id="03-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El diagrama de estados en vivo: lanza procesos en el sistema de juguete, bloquéalos en una lectura de disco y mira cómo viajan entre colas</h3></div><p class="hint">Crea un proceso y llévalo de nuevo a listo y a ejecución. Bloquea el que corre con una lectura de disco y mira que el procesador queda libre; desbloquéalo y fíjate en que vuelve al final de la cola, no al procesador. Termina un proceso y mira que queda como zombi hasta que la consola lo recoge, algo que solo puede hacer si está en ejecución. Llena la tabla de 8 entradas y mira que ya no puedes crear más.</p><style>
+[id="03-lab-2"] .a03b-cols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+[id="03-lab-2"] .a03b-col{border:1px solid var(--line);border-radius:10px;padding:6px 8px;background:var(--card);min-height:120px;min-width:0}
+[id="03-lab-2"] .a03b-col h4{margin:0 0 6px;font:700 .7rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+[id="03-lab-2"] .a03b-col.cpu{border-color:var(--good);border-width:2px}
+[id="03-lab-2"] .a03b-col.zom{border-color:var(--warm)}
+[id="03-lab-2"] .a03b-ch{display:block;border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:6px;padding:3px 6px;margin-bottom:4px;font:600 .76rem var(--f-mono);overflow-wrap:anywhere}
+[id="03-lab-2"] .a03b-ch small{display:block;font:500 .68rem var(--f-display);color:var(--muted)}
+[id="03-lab-2"] .a03b-ch.cpu{border-color:var(--good);background:var(--good-soft)}
+[id="03-lab-2"] .a03b-ch.zom{border-color:var(--warm);background:var(--warm-soft)}
+[id="03-lab-2"] .a03b-log{margin:0;padding-left:1.3em;font:500 .8rem/1.5 var(--f-mono);color:var(--muted)}
+[id="03-lab-2"] .a03b-log li:first-child{color:var(--accent);font-weight:600}
+@media (max-width:640px){[id="03-lab-2"] .a03b-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div class="btns" role="group" aria-label="Acciones del núcleo y de los procesos">
+  <button type="button" data-a="crear">Crear</button>
+  <button type="button" data-a="admitir">Admitir</button>
+  <button type="button" data-a="despachar">Despachar</button>
+  <button type="button" data-a="expropiar">Expropiar</button>
+  <button type="button" data-a="bloquear">Bloquear (lectura de disco)</button>
+  <button type="button" data-a="desbloquear">Desbloquear</button>
+  <button type="button" data-a="terminar">Terminar</button>
+  <button type="button" data-a="recoger">Recoger (wait)</button>
+  <button type="button" data-a="reiniciar">Reiniciar</button>
+</div>
+<div class="a03b-cols" aria-hidden="true">
+  <div class="a03b-col"><h4>Nuevo</h4><div id="c03l2-n"></div></div>
+  <div class="a03b-col"><h4>Listo (cola)</h4><div id="c03l2-l"></div></div>
+  <div class="a03b-col cpu"><h4>En ejecución (CPU)</h4><div id="c03l2-e"></div></div>
+  <div class="a03b-col"><h4>Bloqueado</h4><div id="c03l2-b"></div></div>
+  <div class="a03b-col zom"><h4>Terminado (zombi)</h4><div id="c03l2-t"></div></div>
+</div>
+<ol class="a03b-log" id="c03l2-log" aria-hidden="true"></ol>
+<p class="hint">Un solo procesador y una tabla de 8 entradas. Los botones que no se pueden usar en este momento aparecen apagados y la lectura dice por qué. La consola (PID 2) es la padre de todo lo que crees: solo ella puede recoger zombis, y para llamar a wait tiene que estar en ejecución.</p>
+<div class="readout texto" id="c03l2-out" aria-live="polite"></div></div><div class="prose"><p>En Linux, el comando <code>ps</code> muestra el estado con una letra: <code>R</code> para listo o en ejecución, <code>S</code> y <code>D</code> para dos clases de bloqueo, <code>T</code> para detenido y <code>Z</code> para zombi.</p></div></section>
+<section><h2>Crear procesos en Unix: <code>fork</code>, <code>exec</code> y <code>wait</code>, y en Windows: <code>CreateProcess</code></h2><div class="prose"><p>¿Quién crea un proceso? Otro proceso. Unix lo hace con <b>dos</b> llamadas que se combinan, y esa separación es una de sus ideas más elegantes.</p></div><div class="analogia"><b>Imagínalo así</b><p>Imagina que tienes una hoja con tus tareas de hoy. <code>fork</code> es sacar una fotocopia exacta de la hoja y dársela a un empleado nuevo: ahora hay dos empleados con la misma hoja, cada uno en el mismo renglón. <code>exec</code> es que ese empleado borre la hoja y la reemplace por una receta distinta: sigue siendo el mismo empleado, con su mismo puesto, pero ahora hace otra cosa. <code>wait</code> es que tú te sientes a esperar hasta que termine y te cuente cómo le fue.</p></div><div class="prose"><ul><li><b><code>fork</code></b> crea un proceso <b>idéntico</b> al que la llama: copia su espacio de direcciones y su PCB. Es la única llamada que se hace una vez y <b>vuelve dos veces</b>: al padre le devuelve el PID del hijo y al hijo le devuelve 0. Así el programa sabe de qué lado está. (Copiar toda la memoria sería carísimo; en el capítulo 10 se verá cómo los sistemas reales evitan casi toda la copia con <i>copy-on-write</i>. Para entender qué pasa, imagina que la copia es completa.)</li><li><b><code>exec</code></b> <b>reemplaza</b> el programa del proceso: descarta su espacio de direcciones, carga otro programa y empieza en su primera instrucción. El PID no cambia, ni los archivos abiertos. Si funciona, <b>no vuelve</b>: lo que seguía en el código viejo ya no existe.</li><li><b><code>wait</code></b> bloquea al padre hasta que un hijo termine y le entrega su <b>código de salida</b> (<i>exit status</i>).</li></ul><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">pid_t pid = fork();</span>
+<span class="ln">if (pid == 0) {</span>
+<span class="ln">    execl("/bin/ls", "ls", "-l", NULL);   /* el hijo se convierte en ls */</span>
+<span class="ln">    _exit(127);                           /* solo se llega aquí si exec falló */</span>
+<span class="ln">}</span>
+<span class="ln">int estado;</span>
+<span class="ln">waitpid(pid, &amp;estado, 0);                 /* el padre espera al hijo */</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Esto es exactamente lo que hace tu intérprete de comandos cada vez que escribes un comando: <code>fork</code>, <code>exec</code> en el hijo y <code>wait</code> en el padre (o no espera, si terminas la línea con <code>&amp;</code>). Que sean dos llamadas deja una ventana útil entre ellas: el hijo puede, antes del <code>exec</code>, redirigir sus descriptores 0, 1 y 2 o cambiar de directorio, y es así como funcionan <code>ls &gt; salida.txt</code> y las tuberías.</p><p>En el juguete, estas llamadas son las de los números 4 (<code>fork</code>), 5 (<code>exec</code>), 6 (<code>wait</code>) y 7 (<code>getpid</code>), y se piden igual que <code>write</code> en el capítulo <a href="02-llamadas-al-sistema.html">2</a>: el número en <code>a7</code>, el argumento en <code>a0</code>, <code>ecall</code>, y el resultado en <code>a0</code>. La consola crea a <code>lista</code> así.</p></div><figure class="fig fig-flujo" id="03-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 680" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de fork, exec y wait cuando la consola lanza el programa lista. Participantes: la consola PID 2, el núcleo y el hijo PID 3. 1, la consola ejecuta ecall con a7 igual a 4, fork. 2, el núcleo copia el PCB y el espacio de direcciones y crea el PID 3. 3, fork devuelve 3 a la consola y 0 al hijo. 4, la consola ejecuta wait, a7 igual a 6, y queda bloqueada. 5, el hijo ejecuta exec con a7 igual a 5: el núcleo reemplaza su espacio de direcciones por el de lista y pone el contador de programa en 0. 6, lista suma la lista y llama exit con 25. 7, el núcleo deja al PID 3 como zombi y despierta a la consola. 8, wait devuelve 3 y el estado 25. Fases: crear, esperar y terminar." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s03d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s03d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s03d4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA CONSOLA LANZA «lista»: FORK, EXEC Y WAIT</text>
+<rect x="30" y="40" width="140" height="44" rx="6" class="c-enl"/>
+<text x="100" y="60" class="t t-s t-b" text-anchor="middle">Consola</text>
+<text x="100" y="75" class="t t-xs t-m" text-anchor="middle">PID 2</text>
+<line x1="100" y1="84" x2="100" y2="660" class="vida"/>
+<rect x="260" y="40" width="140" height="44" rx="6" class="c-red"/>
+<text x="330" y="60" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="330" y="75" class="t t-xs t-m" text-anchor="middle">modo S</text>
+<line x1="330" y1="84" x2="330" y2="660" class="vida"/>
+<rect x="490" y="40" width="140" height="44" rx="6" class="c-apl"/>
+<text x="560" y="60" class="t t-s t-b" text-anchor="middle">Hijo</text>
+<text x="560" y="75" class="t t-xs t-m" text-anchor="middle">PID 3</text>
+<line x1="560" y1="84" x2="560" y2="660" class="vida"/>
+<line x1="104" y1="130" x2="326" y2="130" class="ln s-enl" marker-end="url(#s03d4-enl)" style="stroke-width:1.8"/>
+<text x="215" y="122" class="t t-s t-b k-enl" text-anchor="middle">① ecall · a7 = 4 (fork)</text>
+<text x="215" y="146" class="t t-xs t-mono" text-anchor="middle">la consola pide un hijo</text>
+<path d="M330 160 h38 v22 h-34" class="ln s-red" marker-end="url(#s03d4-red)" style="fill:none"/>
+<text x="378" y="164" class="t t-s t-b k-red" text-anchor="start">② copia el PCB y el espacio</text>
+<text x="378" y="180" class="t t-xs t-mono" text-anchor="start">nuevo PID 3, ppid = 2, listo</text>
+<line x1="326" y1="240" x2="104" y2="240" class="ln s-red" marker-end="url(#s03d4-red)" style="stroke-width:1.8"/>
+<text x="215" y="232" class="t t-s t-b k-red" text-anchor="middle">③ fork devuelve a0 = 3</text>
+<text x="215" y="256" class="t t-xs t-mono" text-anchor="middle">en la consola: el PID del hijo</text>
+<line x1="334" y1="290" x2="556" y2="290" class="ln s-red" marker-end="url(#s03d4-red)" style="stroke-width:1.8"/>
+<text x="445" y="282" class="t t-s t-b k-red" text-anchor="middle">③ fork devuelve a0 = 0</text>
+<text x="445" y="306" class="t t-xs t-mono" text-anchor="middle">en el hijo: un cero</text>
+<line x1="104" y1="350" x2="326" y2="350" class="ln s-enl" marker-end="url(#s03d4-enl)" style="stroke-width:1.8"/>
+<text x="215" y="342" class="t t-s t-b k-enl" text-anchor="middle">④ ecall · a7 = 6 (wait)</text>
+<text x="215" y="366" class="t t-xs t-mono" text-anchor="middle">la consola se bloquea</text>
+<line x1="556" y1="410" x2="334" y2="410" class="ln s-apl" marker-end="url(#s03d4-apl)" style="stroke-width:1.8"/>
+<text x="445" y="402" class="t t-s t-b k-apl" text-anchor="middle">⑤ ecall · a7 = 5 (exec)</text>
+<text x="445" y="426" class="t t-xs t-mono" text-anchor="middle">«lista» en lugar de la copia</text>
+<path d="M330 452 h38 v22 h-34" class="ln s-red" marker-end="url(#s03d4-red)" style="fill:none"/>
+<text x="378" y="456" class="t t-s t-b k-red" text-anchor="start">⑤ reemplaza el espacio</text>
+<text x="378" y="472" class="t t-xs t-mono" text-anchor="start">carga lista en 0x0000 · pc = 0</text>
+<path d="M560 508 h38 v22 h-34" class="ln s-apl" marker-end="url(#s03d4-apl)" style="fill:none"/>
+<text x="608" y="512" class="t t-s t-b k-apl" text-anchor="start">⑥ suma la lista, a2 = 25</text>
+<text x="608" y="528" class="t t-xs t-mono" text-anchor="start">ecall · a7 = 3 · exit(25)</text>
+<path d="M330 566 h38 v22 h-34" class="ln s-red" marker-end="url(#s03d4-red)" style="fill:none"/>
+<text x="378" y="570" class="t t-s t-b k-red" text-anchor="start">⑦ PID 3 → zombi</text>
+<text x="378" y="586" class="t t-xs t-mono" text-anchor="start">despierta a la consola</text>
+<line x1="326" y1="630" x2="104" y2="630" class="ln s-red" marker-end="url(#s03d4-red)" style="stroke-width:1.8"/>
+<text x="215" y="622" class="t t-s t-b k-red" text-anchor="middle">⑧ wait devuelve a0 = 3</text>
+<text x="215" y="646" class="t t-xs t-mono" text-anchor="middle">el estado de salida es 25</text>
+<rect x="770" y="110" width="10" height="150" rx="3" class="c-enl"/>
+<text x="788" y="189" class="t t-s t-b" text-anchor="start">Crear</text>
+<rect x="770" y="330" width="10" height="150" rx="3" class="c-fis"/>
+<text x="788" y="409" class="t t-s t-b" text-anchor="start">Esperar</text>
+<rect x="770" y="500" width="10" height="150" rx="3" class="c-apl"/>
+<text x="788" y="579" class="t t-s t-b" text-anchor="start">Terminar</text>
+</svg></div><figcaption><b>La consola lanza <code>lista</code>.</b> Tres participantes: la consola (PID 2), el núcleo y el hijo (PID 3). ① La consola ejecuta <code>ecall</code> con <code>a7</code> = 4 (<code>fork</code>). ② El núcleo copia el PCB y el espacio de direcciones y crea el PID 3. ③ <code>fork</code> vuelve dos veces: <code>a0</code> = 3 en la consola y <code>a0</code> = 0 en el hijo. ④ La consola llama a <code>wait</code> (<code>a7</code> = 6) y se bloquea. ⑤ El hijo llama a <code>exec</code> (<code>a7</code> = 5): el núcleo reemplaza su espacio y carga <code>lista</code> en 0x0000. ⑥ <code>lista</code> suma y llama a <code>exit(25)</code>. ⑦ El núcleo deja al PID 3 como zombi y despierta a la consola. ⑧ <code>wait</code> devuelve 3 y el código de salida 25. A la derecha, las tres fases: crear, esperar y terminar.</figcaption></figure><div class="prose"><p><b>En Windows</b>, el diseño es otro. La llamada de la API (<i>Application Programming Interface</i>, interfaz de programación de aplicaciones) de Win32 es <b><code>CreateProcess</code></b>: una sola llamada que crea un proceso nuevo, carga el programa indicado y le da su primer hilo, sin pasar por una copia del padre. Devuelve un identificador del proceso y otro de su hilo, y el padre puede esperar con <code>WaitForSingleObject</code>. No hay árbol obligatorio: el proceso guarda el PID de su creador, pero no hereda un papel especial.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">STARTUPINFO si = { sizeof si };</span>
+<span class="ln">PROCESS_INFORMATION pi;</span>
+<span class="ln">CreateProcess(NULL, "notepad.exe", NULL, NULL, FALSE, 0, NULL, NULL, &amp;si, &amp;pi);</span>
+<span class="ln">WaitForSingleObject(pi.hProcess, INFINITE);</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Las dos maneras tienen costos distintos. <code>fork</code> + <code>exec</code> copia (o finge copiar) un espacio de direcciones que <code>exec</code> va a tirar enseguida, por lo que Unix tiene variantes como <code>posix_spawn</code>; <code>CreateProcess</code> tiene una lista larga de parámetros porque todo debe decidirse de una vez. Los lenguajes ocultan la diferencia: <code>subprocess</code> de Python o <code>Process</code> de Java llaman a una u otra según el sistema.</p></div><div class="lab" id="03-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Simulador de <code>fork</code>: ejecuta un programa con dos o tres <code>fork</code> y mira crecer el árbol de procesos y lo que imprime cada uno</h3></div><p class="hint">Elige el programa y el número de <code>fork</code>, y mueve el paso para ver nacer los procesos uno a uno. Con <code>fork</code> seguidos cuenta los procesos: son 2^n. Cambia al bucle donde el hijo sale con <code>break</code> y mira que ya no se multiplican. Agrega el <code>wait</code> y mira que el padre imprime después de sus hijos. Pulsa «Otro orden» y compara las líneas impresas: los mismos procesos, otro orden.</p><style>
+[id="03-lab-1"] .a03a-cod{margin:0;background:var(--paper);border-radius:8px;padding:10px 12px;font:500 .84rem/1.5 var(--f-mono);overflow-x:auto;white-space:pre}
+[id="03-lab-1"] .a03a-sec{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="03-lab-1"] .a03a-caja{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);min-width:0}
+[id="03-lab-1"] .a03a-caja h4{margin:0 0 6px;font:700 .72rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+[id="03-lab-1"] .a03a-fila{display:flex;align-items:center;gap:8px;padding:3px 0;font:500 .84rem var(--f-mono);white-space:nowrap}
+[id="03-lab-1"] .a03a-pid{border:1.5px solid var(--accent);border-radius:6px;padding:2px 8px;background:var(--accent-soft);font-weight:600}
+[id="03-lab-1"] .a03a-pid.fijo{border-color:var(--line);background:var(--paper);color:var(--muted)}
+[id="03-lab-1"] .a03a-pid.corre{border-color:var(--good);background:var(--good-soft);color:var(--good)}
+[id="03-lab-1"] .a03a-pid.zombi{border-color:var(--warm);background:var(--warm-soft);color:var(--warm)}
+[id="03-lab-1"] .a03a-est{font:500 .76rem var(--f-display);color:var(--muted)}
+[id="03-lab-1"] .a03a-sal{margin:0;padding:0;list-style:none;font:500 .82rem/1.55 var(--f-mono);max-height:230px;overflow:auto}
+[id="03-lab-1"] .a03a-sal li{white-space:nowrap}
+[id="03-lab-1"] select{width:100%}
+[id="03-lab-1"] .a03a-ev{font:500 .86rem var(--f-display);color:var(--accent)}
+@media (max-width:640px){[id="03-lab-1"] .a03a-sec{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="opciones">
+  <label>Programa
+    <select id="c03l1-prog">
+      <option value="a">fork() n veces seguidas y luego imprimir</option>
+      <option value="b">bucle donde el hijo sale con break</option>
+      <option value="c">fork() n veces, wait() y luego imprimir</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="c03l1-n">Número de fork, n</label><output id="c03l1-n-o"></output><input type="range" id="c03l1-n" min="1" max="3" step="1" value="2"></div>
+  <div class="ctl"><label for="c03l1-paso">Paso de la ejecución</label><output id="c03l1-paso-o"></output><input type="range" id="c03l1-paso" min="0" max="1" step="1" value="0"></div>
+</div>
+<div class="btns">
+  <button type="button" id="c03l1-otro" class="primary">Otro orden</button>
+  <button type="button" id="c03l1-fin">Ir al final</button>
+</div>
+<pre class="a03a-cod" id="c03l1-cod"></pre>
+<div class="a03a-sec">
+  <div class="a03a-caja"><h4>Árbol de procesos</h4><div id="c03l1-arbol"></div><div class="a03a-ev" id="c03l1-ev"></div></div>
+  <div class="a03a-caja"><h4>Lo que se imprimió, en orden</h4><ol class="a03a-sal" id="c03l1-sal"></ol></div>
+</div>
+<p class="hint">El sistema de juguete lanza el programa como el PID 3 desde la consola (PID 2); los hijos reciben los PID 4, 5, 6… en el orden en que se crean. En cada paso el planificador elige al azar uno de los procesos que pueden avanzar: «Otro orden» cambia esa elección. Un proceso que termina queda como zombi hasta que su padre hace wait; si el padre termina antes, init adopta a los hijos que siguen vivos.</p>
+<div class="readout texto" id="c03l1-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira el árbol de procesos de tu sesión</h3></div><p>Vas a listar los procesos con su padre para ver de qué cuelga tu terminal. Son comandos de solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>ps -ax -o pid,ppid,command</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>pstree -p</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ps -ef --forest</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Busca el PID de tu terminal (<code>$PID</code> en PowerShell, <code>echo $$</code> en macOS y Linux) y sube de padre en padre hasta llegar a un proceso sin padre o con el PID 1 (en Windows, el 4 o el 0).</span></li><li><span>Abre otra ventana de terminal y busca el nuevo proceso: ¿quién es su padre?</span></li></ol><p><b>Qué observar:</b> que cada proceso tiene un padre, y que tu terminal cuelga de un proceso del sistema gráfico o de inicio de sesión, y a su vez de <code>init</code> o <code>systemd</code> en Linux y de <code>launchd</code> en macOS. En Windows el árbol es menos estricto: un proceso puede tener como padre a otro que ya terminó, y el número de padre no apunta a nada. Mira cada intérprete de comandos que abriste: es hijo de tu terminal y los comandos que lanzas son sus hijos.</p></div></section>
+<section><h2>Procesos huérfanos y zombis</h2><div class="prose"><p>Cuando un proceso termina, el núcleo libera su memoria y sus archivos abiertos, pero <b>no puede borrar su PCB todavía</b>: tiene que quedar el código de salida para que el padre lo recoja con <code>wait</code>. Un proceso que terminó y cuyo padre aún no lo ha recogido es un <b>zombi</b> (<i>zombie</i>): ocupa una entrada de la tabla y nada más. Los zombis no consumen procesador ni memoria; el daño es que la tabla tiene un tamaño fijo (8 entradas en el juguete), así que un padre que crea hijos y nunca hace <code>wait</code> acaba por llenarla.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un empleado renuncia, pero su ficha de personal no se archiva hasta que Recursos Humanos firme la liquidación. Mientras tanto, la ficha ocupa un casillero y el empleado ya no está. El zombi es esa ficha.</p></div><div class="prose"><p>Lo contrario es el <b>huérfano</b> (<i>orphan</i>): un proceso cuyo padre terminó antes que él. Sin padre, nadie haría <code>wait</code> por él cuando acabe. Por eso Unix tiene una regla: <b>el núcleo se lo entrega normalmente a <code>init</code></b> (PID 1; en Linux puede ser un <i>subreaper</i>, como el PID 1 de un contenedor), que cambia su PPID a 1. <code>init</code> hace <code>wait</code> sin parar, así que recoge a todos los huérfanos cuando mueren y los zombis de huérfanos nunca se acumulan.</p></div><figure class="fig fig-esquema" id="03-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:700px" role="img" aria-label="Tres árboles de procesos. Zombi: init PID 1 tiene a la consola PID 2, que tiene a lista PID 3, que ya ejecutó exit con 25 pero la consola no ha hecho wait: sigue en la tabla de procesos como zombi con su código de salida. Huérfano, antes: copia PID 4 muere mientras su hijo PID 5 sigue corriendo. Huérfano, después: init adopta al hijo, su ppid pasa a 1, y init hace wait cuando termine." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s03d5-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s03d5-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ZOMBIS Y HUÉRFANOS</text>
+<text x="20" y="52" class="t t-xs t-b t-m" text-anchor="start">ZOMBI: terminó y nadie lo recogió</text>
+<text x="300" y="52" class="t t-xs t-b t-m" text-anchor="start">HUÉRFANO, ANTES: muere el padre</text>
+<text x="580" y="52" class="t t-xs t-b t-m" text-anchor="start">HUÉRFANO, DESPUÉS: init lo adopta</text>
+<rect x="20" y="70" width="130" height="44" rx="6" class="c-red"/>
+<text x="85" y="90" class="t t-s t-b" text-anchor="middle">PID 1 · init</text>
+<text x="85" y="105" class="t t-xs t-m" text-anchor="middle">bloqueado en wait</text>
+<rect x="20" y="160" width="130" height="44" rx="6" class="c-enl"/>
+<text x="85" y="180" class="t t-s t-b" text-anchor="middle">PID 2 · consola</text>
+<text x="85" y="195" class="t t-xs t-m" text-anchor="middle">ocupada, sin wait</text>
+<rect x="20" y="250" width="130" height="44" rx="6" class="c-apl"/>
+<text x="85" y="270" class="t t-s t-b" text-anchor="middle">PID 3 · lista</text>
+<text x="85" y="285" class="t t-xs t-m" text-anchor="middle">zombi · salida 25</text>
+<line x1="85" y1="114" x2="85" y2="158" class="ln s-red" marker-end="url(#s03d5-red)" style="stroke-width:1.6"/>
+<line x1="85" y1="204" x2="85" y2="248" class="ln s-enl" marker-end="url(#s03d5-enl)" style="stroke-width:1.6"/>
+<text x="20" y="325" class="t t-xs t-m" text-anchor="start">Solo ocupa una entrada de la tabla</text>
+<text x="20" y="339" class="t t-xs t-m" text-anchor="start">y su código de salida: ya no tiene memoria.</text>
+<text x="20" y="353" class="t t-xs t-m" text-anchor="start">Se va cuando el padre hace wait.</text>
+<rect x="300" y="70" width="130" height="44" rx="6" class="c-red"/>
+<text x="365" y="90" class="t t-s t-b" text-anchor="middle">PID 1 · init</text>
+<text x="365" y="105" class="t t-xs t-m" text-anchor="middle">bloqueado en wait</text>
+<rect x="300" y="160" width="130" height="44" rx="6" class="caja apagado"/>
+<text x="365" y="180" class="t t-s t-b" text-anchor="middle">PID 4 · copia</text>
+<text x="365" y="195" class="t t-xs t-m" text-anchor="middle">hace exit</text>
+<rect x="300" y="250" width="130" height="44" rx="6" class="c-apl"/>
+<text x="365" y="270" class="t t-s t-b" text-anchor="middle">PID 5 · hijo</text>
+<text x="365" y="285" class="t t-xs t-m" text-anchor="middle">sigue corriendo</text>
+<line x1="365" y1="114" x2="365" y2="158" class="ln s-red" marker-end="url(#s03d5-red)" style="stroke-width:1.6"/>
+<line x1="365" y1="204" x2="365" y2="248" class="ln s-enl" marker-end="url(#s03d5-enl)" style="stroke-width:1.6"/>
+<text x="300" y="325" class="t t-xs t-m" text-anchor="start">El padre termina antes que el hijo.</text>
+<text x="300" y="339" class="t t-xs t-m" text-anchor="start">El hijo queda sin padre: es huérfano.</text>
+<rect x="580" y="70" width="130" height="44" rx="6" class="c-red"/>
+<text x="645" y="90" class="t t-s t-b" text-anchor="middle">PID 1 · init</text>
+<text x="645" y="105" class="t t-xs t-m" text-anchor="middle">adopta al hijo</text>
+<rect x="730" y="250" width="130" height="44" rx="6" class="c-apl"/>
+<text x="795" y="270" class="t t-s t-b" text-anchor="middle">PID 5 · hijo</text>
+<text x="795" y="285" class="t t-xs t-m" text-anchor="middle">ppid = 1</text>
+<line x1="680" y1="114" x2="780" y2="248" class="ln s-red" marker-end="url(#s03d5-red)" style="stroke-width:1.6"/>
+<text x="730" y="150" class="t t-xs t-m" text-anchor="start">(copia ya no existe)</text>
+<text x="580" y="325" class="t t-xs t-m" text-anchor="start">El núcleo cambia el ppid del huérfano a 1.</text>
+<text x="580" y="339" class="t t-xs t-m" text-anchor="start">init hace wait sin parar, así que nunca</text>
+<text x="580" y="353" class="t t-xs t-m" text-anchor="start">quedan zombis de huérfanos.</text>
+</svg></div><figcaption><b>Zombis y huérfanos.</b> Tres árboles pequeños. A la izquierda, un zombi: <code>lista</code> (PID 3) ejecutó <code>exit(25)</code> pero la consola (PID 2) no ha hecho <code>wait</code>, así que su entrada sigue en la tabla. En el centro, antes de la adopción: un proceso de ejemplo, <code>copia</code> (PID 4), termina mientras su hijo (PID 5) sigue corriendo. A la derecha, después: <code>init</code> (PID 1) adopta al hijo, cuyo PPID pasa a ser 1.</figcaption></figure><div class="prose"><p>Por eso un programa bien escrito siempre hace <code>wait</code> por los hijos que crea (o le dice al núcleo que no le interesa su salida), y por eso un zombi persistente en la lista de procesos no se arregla matándolo: ya está muerto. Lo que hay que corregir es el padre.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Provoca un zombi y mira cómo se ve</h3></div><p>Vas a crear un hijo que termina enseguida mientras su padre, un script de Python, duerme 20 segundos sin hacer <code>wait</code>. En Windows no existe <code>fork</code>: usa WSL (<i>Windows Subsystem for Linux</i>, subsistema de Windows para Linux) con la línea de Linux.</p><div class="cmds"><div class="cmd-panel" data-so="mac linux"><p class="cmd-nota">macOS y Linux</p><div class="cmd-l"><code>python3 -c "import os,time; os.fork() or os._exit(0); time.sleep(20)" &amp;</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>sleep 1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ps -o pid,ppid,stat,command</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la columna <code>STAT</code>: el hijo aparece con una <code>Z</code>, y en Linux su comando sale como <code>[python3] &lt;defunct&gt;</code>.</span></li><li><span>Espera 20 segundos y vuelve a ejecutar el último comando.</span></li></ol><p><b>Qué observar:</b> que el zombi tiene como PPID al propio <code>python3</code> que lo creó, que aparece en la tabla aunque ya no ejecuta nada, y que desaparece cuando su padre termina: el núcleo se lo entrega a <code>init</code>, que lo recoge.</p></div></section>
+<section><h2>Señales y comunicación entre procesos: tuberías, memoria compartida y <i>sockets</i> locales</h2><div class="prose"><p>Los procesos están aislados a propósito: uno no puede leer la memoria de otro. Pero a veces necesitan hablar. Hay dos clases de recursos: avisos cortos y canales de datos.</p><p>Una <b>señal</b> (<i>signal</i>) es un aviso que el núcleo entrega a un proceso, como una interrupción de software. Cada una tiene un nombre y un número. <code>SIGINT</code> es la que se envía con Ctrl+C; <code>SIGTERM</code> pide terminar con cortesía y <code>SIGKILL</code> termina al proceso sin preguntar y no se puede atrapar; <code>SIGSEGV</code> la manda el núcleo cuando el proceso toca una dirección que no le corresponde, y <code>SIGCHLD</code> avisa al padre de que un hijo terminó. Un proceso puede instalar un <b>manejador de señal</b> (<i>signal handler</i>), una función que se ejecuta cuando llega, o dejar la acción por omisión, que casi siempre es terminar. Windows no tiene señales como tales: usa eventos de consola y llamadas como <code>TerminateProcess</code>.</p><p>Para pasar <b>datos</b> hay tres mecanismos, todos pedidos al núcleo con llamadas al sistema:</p><ul><li><b>Tuberías</b> (<i>pipes</i>): un canal en una sola dirección con un búfer del núcleo (64 KiB por omisión en Linux). Es lo que conecta <code>ls | wc -l</code>: el intérprete crea la tubería con <code>pipe</code>, hace <code>fork</code> de dos procesos y conecta la salida del primero con la entrada del segundo. Si el búfer se llena, el escritor se bloquea; si está vacío, el lector se bloquea.</li><li><b>Memoria compartida</b> (<i>shared memory</i>): dos procesos piden al núcleo que una misma región de memoria física aparezca en el espacio de direcciones de ambos (con <code>shm_open</code> y <code>mmap</code> en POSIX (<i>Portable Operating System Interface</i>, interfaz portable de sistemas operativos), <code>CreateFileMapping</code> en Windows). Es lo más rápido, porque no copia, pero deja la coordinación en manos de los procesos: ver el capítulo 6.</li><li><b><i>Sockets</i> locales</b> (<i>local sockets</i>, o de dominio Unix): como una conexión de red, pero entre dos procesos de la misma máquina, con un nombre que parece un archivo. El servidor gráfico de X11 usa uno para hablar con sus clientes.</li></ul><p>En conjunto se les llama <b>comunicación entre procesos</b> o <b>IPC</b> (<i>Inter-Process Communication</i>). Cada una elige un punto distinto entre simplicidad, velocidad y flexibilidad; en un navegador moderno conviven varias.</p></div></section>
+<section><h2>Cambio de contexto: qué se guarda y qué se restaura</h2><div class="prose"><p>Quedó una pregunta: cuando el núcleo quita el procesador al PID 3 para dárselo a otro, ¿cómo logra que el PID 3 continúe después como si nada? Guardando todo lo necesario en su PCB y restaurándolo luego. A esa operación se le llama <b>cambio de contexto</b> (<i>context switch</i>).</p></div><div class="analogia"><b>Imagínalo así</b><p>Lees un libro y suena el teléfono. Para atender sin perder el hilo, pones un marcapáginas y anotas cualquier idea que tengas a medias. Cuando cuelgas, abres el libro en el marcapáginas, relees tu nota y sigues. El cambio de contexto es ese marcapáginas, con la diferencia de que el núcleo lo hace miles de veces por segundo.</p></div><div class="prose"><p>Los pasos, en el juguete, son estos:</p><ol class="steps"><li><span>Una <b>interrupción del temporizador</b> o una llamada que bloquea manda al procesador al núcleo (modo S): <code>sepc</code> guarda por dónde iba el proceso.</span></li><li><span>El núcleo <b>guarda el contexto</b> del proceso que sale: el contador de programa y los registros <code>x1</code> a <code>x31</code> van a su PCB. Son los 128 bytes de antes. Su estado pasa a listo o bloqueado.</span></li><li><span>El planificador <b>elige</b> quién sigue.</span></li><li><span>El núcleo <b>carga la tabla de páginas</b> del proceso que entra (en RISC-V, el registro <code>satp</code>, a partir del capítulo 9).</span></li><li><span><b>Restaura</b> del PCB del que entra el contador de programa y los registros.</span></li><li><span><code>sret</code> vuelve a modo U y el proceso que entra sigue en la instrucción donde se había quedado, sin enterarse de que se fue.</span></li></ol></div><figure class="fig fig-flujo" id="03-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 560" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de un cambio de contexto del proceso A al proceso B. Participantes: el proceso A en modo U, el núcleo en modo S, la tabla de procesos con los PCB y el proceso B en modo U. 1, el temporizador interrumpe a A: trampa a stvec, con sepc igual a la instrucción por la que iba. 2, el núcleo guarda el contador de programa y los registros x1 a x31 de A en el PCB de A: 32 palabras, 128 bytes. 3, el planificador elige a B y A pasa a listo. 4, el núcleo carga la tabla de páginas de B. 5, restaura los registros de B desde su PCB. 6, sret vuelve al modo U en la instrucción donde B se había quedado." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s03d6-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s03d6-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s03d6-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN CAMBIO DE CONTEXTO: DEL PROCESO A AL PROCESO B</text>
+<rect x="20" y="40" width="140" height="44" rx="6" class="c-enl"/>
+<text x="90" y="60" class="t t-s t-b" text-anchor="middle">Proceso A</text>
+<text x="90" y="75" class="t t-xs t-m" text-anchor="middle">modo U</text>
+<line x1="90" y1="84" x2="90" y2="540" class="vida"/>
+<rect x="230" y="40" width="140" height="44" rx="6" class="c-red"/>
+<text x="300" y="60" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="300" y="75" class="t t-xs t-m" text-anchor="middle">modo S</text>
+<line x1="300" y1="84" x2="300" y2="540" class="vida"/>
+<rect x="450" y="40" width="140" height="44" rx="6" class="c-fis"/>
+<text x="520" y="60" class="t t-s t-b" text-anchor="middle">Tabla de procesos</text>
+<text x="520" y="75" class="t t-xs t-m" text-anchor="middle">PCB de A y de B</text>
+<line x1="520" y1="84" x2="520" y2="540" class="vida"/>
+<rect x="660" y="40" width="140" height="44" rx="6" class="c-apl"/>
+<text x="730" y="60" class="t t-s t-b" text-anchor="middle">Proceso B</text>
+<text x="730" y="75" class="t t-xs t-m" text-anchor="middle">modo U</text>
+<line x1="730" y1="84" x2="730" y2="540" class="vida"/>
+<line x1="94" y1="130" x2="296" y2="130" class="ln s-apl" marker-end="url(#s03d6-apl)" style="stroke-width:1.8"/>
+<text x="195" y="122" class="t t-s t-b k-apl" text-anchor="middle">① interrupción del temporizador</text>
+<text x="195" y="146" class="t t-xs t-mono" text-anchor="middle">stvec · sepc = pc de A</text>
+<line x1="304" y1="195" x2="516" y2="195" class="ln s-red" marker-end="url(#s03d6-red)" style="stroke-width:1.8"/>
+<text x="410" y="187" class="t t-s t-b k-red" text-anchor="middle">② guarda pc y x1…x31 de A</text>
+<text x="410" y="211" class="t t-xs t-mono" text-anchor="middle">32 palabras = 128 B · A pasa a listo</text>
+<path d="M300 235 h38 v22 h-34" class="ln s-red" marker-end="url(#s03d6-red)" style="fill:none"/>
+<text x="348" y="239" class="t t-s t-b k-red" text-anchor="start">③ el planificador elige a B</text>
+<text x="348" y="255" class="t t-xs t-mono" text-anchor="start">B pasa a en ejecución</text>
+<line x1="516" y1="320" x2="304" y2="320" class="ln s-fis" marker-end="url(#s03d6-fis)" style="stroke-width:1.8"/>
+<text x="410" y="312" class="t t-s t-b k-fis" text-anchor="middle">④ lee el PCB de B</text>
+<text x="410" y="336" class="t t-xs t-mono" text-anchor="middle">satp ← tabla de páginas de B</text>
+<line x1="304" y1="385" x2="516" y2="385" class="ln s-red" marker-end="url(#s03d6-red)" style="stroke-width:1.8"/>
+<text x="410" y="377" class="t t-s t-b k-red" text-anchor="middle">⑤ restaura x1…x31 de B</text>
+<text x="410" y="401" class="t t-xs t-mono" text-anchor="middle">y deja sepc = pc de B</text>
+<line x1="304" y1="450" x2="726" y2="450" class="ln s-apl" marker-end="url(#s03d6-apl)" style="stroke-width:1.8"/>
+<text x="515" y="442" class="t t-s t-b k-apl" text-anchor="middle">⑥ sret</text>
+<text x="515" y="466" class="t t-xs t-mono" text-anchor="middle">modo U, en la instrucción donde B se quedó</text>
+<text x="20" y="520" class="t t-xs t-m" text-anchor="start">El cambio cuesta unos microsegundos; el costo mayor llega después, porque la caché y la TLB de B están frías.</text>
+</svg></div><figcaption><b>Un cambio de contexto del proceso A al B.</b> Cuatro participantes: el proceso A (modo U), el núcleo (modo S), la tabla de procesos con los PCB y el proceso B (modo U). ① El temporizador interrumpe a A. ② El núcleo guarda <code>pc</code> y <code>x1…x31</code> de A en su PCB (128 bytes) y A queda listo. ③ El planificador elige a B. ④ El núcleo lee el PCB de B y carga su tabla de páginas en <code>satp</code>. ⑤ Restaura los registros de B. ⑥ <code>sret</code> devuelve el control a B en modo U.</figcaption></figure><div class="prose"><p>Un sistema real guarda además lo que su procesador tenga: los registros de coma flotante y los vectoriales, el puntero de pila y los de segmento. Y el costo no está solo en copiar registros: la operación toma unos microsegundos, pero el proceso que entra encuentra <b>fría</b> la caché (capítulo <a href="https://aaramirez.github.io/arquitectura-del-computador/12-la-cache.html" target="_blank" rel="noopener">12 de Arquitectura</a>) y la TLB (<i>Translation Lookaside Buffer</i>, la caché de traducciones de direcciones), llenas de datos del anterior. Por eso el costo real de cambiar de proceso es mayor que el de la copia, y por eso el cuanto no puede ser demasiado corto.</p><p>Cambiar entre dos <b>hilos</b> del mismo proceso es más barato, porque no hay que cambiar de tabla de páginas: es el tema del capítulo <a href="04-hilos.html">4</a>.</p></div><div class="caso"><b>Un caso real</b><p>Una <b>bomba de bifurcaciones</b> (<i>fork bomb</i>) es un programa de una sola línea que se llama a sí mismo dos veces, y cada copia repite lo mismo: en pocos segundos los procesos se duplican hasta llenar la tabla de procesos de la máquina. Con la tabla llena, ni siquiera el administrador puede lanzar un comando para matarlos. Las defensas son límites: un máximo de procesos por usuario (<code>ulimit -u</code> en Linux y macOS) o por contenedor. Es el ejemplo extremo de por qué la tabla de procesos es finita, y de por qué un <code>fork</code> sin <code>wait</code> en un servidor es un error grave.</p></div><div class="ml"><b>En la práctica</b><p><b>Un proceso por pestaña.</b> Cuando Google Chrome apareció, en 2008, decidió que cada pestaña correría en su propio proceso. La razón es el aislamiento que da el proceso: si una página tiene un error y se cuelga, solo cae esa pestaña, y como un proceso no puede leer la memoria de otro, una página maliciosa tiene que vencer además a la barrera del núcleo para ver tus otras pestañas. Los navegadores de hoy separan por sitio, no solo por pestaña, y reparten el trabajo en procesos para la interfaz, el dibujo y las extensiones. Abre el Administrador de tareas o <code>top</code> y cuenta los procesos de tu navegador: cada uno es una entrada en la tabla.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un proceso es la unidad de aislamiento: un <b>programa en ejecución</b> con su propio espacio de direcciones (texto, datos, montículo y pila), su estado guardado en un <b>PCB</b> de la <b>tabla de procesos</b> y una vida que el núcleo administra: nuevo, listo, en ejecución, bloqueado, terminado. Los procesos nacen de otros procesos, en Unix con <b><code>fork</code></b> (copia), <b><code>exec</code></b> (reemplazo) y <b><code>wait</code></b> (recoger el código de salida), y en Windows con <b><code>CreateProcess</code></b>. Un proceso que termina sin que su padre haga <code>wait</code> es un <b>zombi</b>, y si el padre muere antes, <code>init</code> adopta al <b>huérfano</b>. El <b>cambio de contexto</b> guarda los registros en el PCB y restaura los del siguiente: es lo que permite que muchos procesos compartan un procesador, a cambio de un costo que no se ve en el código.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿En qué se parecen y en qué se diferencian un programa y un proceso?</summary><p>Un programa es un archivo con instrucciones, quieto en disco; un proceso es ese programa en ejecución, con memoria, registros, archivos abiertos y un estado. Un mismo programa puede dar muchos procesos a la vez.</p></details><details><summary>Un programa ejecuta <code>fork()</code> tres veces seguidas y luego imprime una línea. ¿Cuántas líneas salen y por qué?</summary><p>Ocho (2³): cada <code>fork</code> duplica a todos los procesos que existen en ese momento, y todos llegan al <code>printf</code>.</p></details><details><summary>¿Por qué un proceso bloqueado no puede pasar directo a «en ejecución» cuando termina la lectura de disco?</summary><p>Porque solo el planificador despacha, y porque el procesador puede estar ocupado por otro. El proceso pasa a listo y espera su turno en la cola.</p></details><details><summary>¿Qué es un zombi, qué recursos consume y cómo se elimina?</summary><p>Un proceso que terminó y cuyo padre no ha hecho <code>wait</code>. Solo ocupa su entrada en la tabla y el código de salida, no memoria ni procesador. Se elimina cuando el padre llama a <code>wait</code> o termina (entonces <code>init</code> lo recoge).</p></details><details><summary>¿Por qué se necesita guardar <code>x1…x31</code> y el contador de programa en el cambio de contexto, pero no la memoria del proceso?</summary><p>Porque los registros son lo único que el nuevo proceso sobrescribiría, y son pocos (128 bytes); la memoria de cada proceso ya está aparte, en sus propios marcos, y no se mueve.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué trae por dentro un archivo ELF y cómo sabe el núcleo dónde cargar el texto y los datos?<small>Pista: busca «ELF header program headers segments».</small></li><li>¿Qué hace la bandera <code>CLONE_VM</code> de <code>clone</code> y por qué <code>vfork</code> se puede ver como un caso particular de ella?<small>Pista: busca «clone CLONE_VM CLONE_VFORK man page».</small></li><li>¿Qué es un <i>pidfd</i> y por qué es más seguro que usar un PID para señalar a un proceso?<small>Pista: busca «Linux pidfd_open PID reuse race».</small></li><li>¿Qué es un <i>Job object</i> de Windows y qué parte de Linux se le parece?<small>Pista: busca «Windows job objects process group limits».</small></li><li>¿Por qué el sistema de archivos <code>/proc</code> de Linux no ocupa espacio en disco?<small>Pista: busca «procfs virtual filesystem».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-intro.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «The Abstraction: The Process» <small>el proceso, sus estados y la lista de procesos, en inglés</small></a><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-api.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Interlude: Process API» <small><code>fork</code>, <code>exec</code> y <code>wait</code> con ejemplos y el porqué de su diseño, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man2/fork.2.html" target="_blank" rel="noopener">Manual de Linux: fork(2) <small>qué copia y qué no copia <code>fork</code>, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man2/wait.2.html" target="_blank" rel="noopener">Manual de Linux: wait(2) <small>los zombis y cómo se recogen, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/windows/win32/procthread/creating-processes" target="_blank" rel="noopener">Documentación de Microsoft: Creating Processes <small><code>CreateProcess</code> con un ejemplo completo, en inglés</small></a><a class="vid" href="https://pdos.csail.mit.edu/6.828/2023/xv6/book-riscv-rev3.pdf" target="_blank" rel="noopener">xv6: a simple, Unix-like teaching operating system (RISC-V) <small>el capítulo 7, <i>Scheduling</i>, y el 1, <i>Operating system interfaces</i>, siguen la vida de un proceso con código real, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="03-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const NOM=['lista','copia','cuenta','orden','suma'],NPROC=8;
+let P,sig,log,msg;
+function ini(){
+  P=[{pid:1,nom:'init',est:'b',razon:'wait'},{pid:2,nom:'consola',est:'e',razon:''}];
+  sig=3;log=[];msg='Arranque: init (PID 1) espera a sus hijos en wait y la consola (PID 2) tiene el procesador. Crea un proceso para empezar.';
+}
+const cola=e=>P.filter(p=>p.est===e);
+const get=pid=>P.find(p=>p.pid===pid);
+const cpu=()=>P.find(p=>p.est==='e');
+const nombre=p=>'PID '+p.pid+' ('+p.nom+')';
+function reglas(){
+  const c=cpu(),r={};
+  r.crear=P.length>=NPROC?'la tabla de procesos está llena (8 entradas): hay que recoger zombis':'';
+  r.admitir=cola('n').length?'':'no hay procesos nuevos';
+  r.despachar=c?'la CPU la tiene el '+nombre(c)+': hay que expropiarlo, bloquearlo o terminarlo':(cola('l').length?'':'la cola de listos está vacía');
+  r.expropiar=!c?'nadie está en ejecución':(cola('l').length?'':'nadie más espera: el mismo proceso seguiría');
+  r.bloquear=c?'':'nadie está en ejecución';
+  r.desbloquear=P.some(p=>p.est==='b'&&p.razon==='disco')?'':'ningún proceso espera al disco (init espera a un hijo, no al disco)';
+  r.terminar=!c?'nadie está en ejecución':(c.pid<=2?'init y la consola no terminan: sostienen al sistema':'');
+  const z=P.some(p=>p.est==='t'),k=get(2);
+  r.recoger=!z?'no hay zombis':(k.est!=='e'?'la consola está en estado «'+({n:'nuevo',l:'listo',b:'bloqueado'}[k.est])+'»: tiene que estar en ejecución para llamar a wait':'');
+  return r;
+}
+const ACC={
+  crear(){const p={pid:sig++,nom:NOM[(sig-4)%NOM.length],est:'n',razon:''};P.push(p);return 'La consola hizo fork y exec: nace el '+nombre(p)+' en el estado nuevo, con su PCB en la tabla.';},
+  admitir(){const p=cola('n')[0];p.est='l';return 'Transición ①: el '+nombre(p)+' pasa de nuevo a listo y entra al final de la cola.';},
+  despachar(){const p=cola('l')[0];p.est='e';return 'Transición ②: el planificador despacha al '+nombre(p)+', el primero de la cola: restaura sus registros y pasa a modo U.';},
+  expropiar(){const p=cpu();p.est='l';p.t=++T;return 'Transición ③: el temporizador agotó el cuanto; el '+nombre(p)+' vuelve al final de la cola de listos y la CPU queda libre.';},
+  bloquear(){const p=cpu();p.est='b';p.razon='disco';p.t=++T;return 'Transición ④: el '+nombre(p)+' pidió una lectura de disco con read y se bloquea; la CPU queda libre aunque haya trabajo pendiente en el disco.';},
+  desbloquear(){const p=P.filter(x=>x.est==='b'&&x.razon==='disco').sort((a,b)=>a.t-b.t)[0];p.est='l';p.razon='';return 'Transición ⑤: llegó la interrupción del disco; el '+nombre(p)+' pasa a listo, no a ejecución: tendrá que esperar su turno.';},
+  terminar(){const p=cpu();p.est='t';return 'Transición ⑥: el '+nombre(p)+' llamó a exit(25). Queda como zombi: ya no tiene memoria, pero conserva su entrada y su código de salida hasta que su padre haga wait.';},
+  recoger(){const p=cola('t')[0];P=P.filter(x=>x!==p);return 'La consola llamó a wait: recoge el código de salida 25 del '+nombre(p)+' y su entrada de la tabla queda libre.';}
+};
+let T=0;
+function pinta(){
+  const r=reglas();
+  const chip=(p,c,extra)=>'<span class="a03b-ch '+(c||'')+'">PID '+p.pid+' · '+p.nom+(extra?'<small>'+extra+'</small>':'')+'</span>';
+  $('#c03l2-n').innerHTML=cola('n').map(p=>chip(p)).join('');
+  $('#c03l2-l').innerHTML=cola('l').map((p,i)=>chip(p,'',i===0?'primero de la cola':'')).join('');
+  $('#c03l2-e').innerHTML=cola('e').map(p=>chip(p,'cpu','modo U')).join('');
+  $('#c03l2-b').innerHTML=cola('b').map(p=>chip(p,'',p.razon==='disco'?'espera al disco':'espera a un hijo (wait)')).join('');
+  $('#c03l2-t').innerHTML=cola('t').map(p=>chip(p,'zom','zombi · salida 25')).join('');
+  raiz.querySelectorAll('[data-a]').forEach(b=>{const a=b.dataset.a;if(a==='reiniciar'){b.disabled=false;return;}b.disabled=!!r[a];});
+  $('#c03l2-log').innerHTML=log.slice(0,5).map(x=>'<li>'+x+'</li>').join('');
+  const no=Object.keys(r).filter(a=>r[a]).map(a=>'<b>'+({crear:'Crear',admitir:'Admitir',despachar:'Despachar',expropiar:'Expropiar',bloquear:'Bloquear',desbloquear:'Desbloquear',terminar:'Terminar',recoger:'Recoger'}[a])+'</b>: '+r[a]).join('. ');
+  const c=cpu();
+  $('#c03l2-out').innerHTML='<span>'+msg+' '+(c?'En ejecución: '+nombre(c)+'.':'La CPU está libre.')+(no?' No disponibles ahora. '+no+'.':'')+'</span>';
+}
+raiz.querySelectorAll('[data-a]').forEach(b=>b.addEventListener('click',()=>{
+  const a=b.dataset.a;
+  if(a==='reiniciar'){ini();T=0;log=[];pinta();return;}
+  if(reglas()[a])return;
+  msg=ACC[a]();log.unshift(msg);pinta();
+}));
+ini();pinta();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="03-lab-1"]');
+const $=s=>raiz.querySelector(s);
+let seed=7,tr=null;
+function rng(s){let a=s>>>0;return function(){a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
+function programa(k,n){
+  const ops=[];
+  if(k==='b'){for(let i=0;i<n;i++){ops.push({o:'fork'});ops.push({o:'jc',to:2*n});}ops.push({o:'print'});}
+  else{for(let i=0;i<n;i++)ops.push({o:'fork'});if(k==='c')ops.push({o:'wait'});ops.push({o:'print'});}
+  return ops;
+}
+function codigo(k,n){
+  const p='printf("soy el PID %d\\n", getpid());';
+  if(k==='a')return Array(n).fill('fork();').join('\n')+'\n'+p;
+  if(k==='b')return 'for (int i = 0; i < '+n+'; i++)\n    if (fork() == 0) break;\n'+p;
+  return Array(n).fill('fork();').join('\n')+'\nwhile (wait(NULL) > 0) ;\n'+p;
+}
+function simular(k,n,sd){
+  const R=rng(sd),ops=programa(k,n);
+  let procs=[{pid:3,ppid:2,pc:0,ret:null,z:false,hijos:[]}],sig=4,creados=0;
+  const get=pid=>procs.find(p=>p.pid===pid);
+  const snaps=[],sal=[];
+  function bloqueado(p){const op=ops[p.pc];return !p.z&&op&&op.o==='wait'&&p.hijos.length>0&&!p.hijos.some(h=>get(h).z);}
+  function snap(ev,corre){snaps.push({procs:procs.map(p=>({pid:p.pid,ppid:p.ppid,z:p.z,esp:bloqueado(p)})),sal:sal.slice(),ev:ev,corre:corre,creados:creados});}
+  snap('El PID 3 (lista) empieza.',3);
+  for(;;){
+    const cand=procs.filter(p=>{if(p.z)return false;const op=ops[p.pc];if(!op)return true;if(op.o==='wait')return p.hijos.length===0||p.hijos.some(h=>get(h).z);return true;});
+    if(!cand.length)break;
+    const p=cand[Math.floor(R()*cand.length)],op=ops[p.pc];
+    if(!op){
+      p.z=true;
+      const hs=p.hijos.slice();p.hijos=[];
+      hs.forEach(h=>{const c=get(h);if(c.z){procs=procs.filter(x=>x.pid!==h);}else{c.ppid=1;}});
+      snap('El PID '+p.pid+' termina'+(hs.length?' y init adopta a los hijos que siguen vivos':'')+'.',p.pid);
+    }else if(op.o==='fork'){
+      const c={pid:sig++,ppid:p.pid,pc:p.pc+1,ret:0,z:false,hijos:[]};
+      procs.push(c);p.hijos.push(c.pid);p.ret=c.pid;p.pc++;creados++;
+      snap('El PID '+p.pid+' hace fork: nace el PID '+c.pid+'.',p.pid);
+    }else if(op.o==='jc'){
+      if(p.ret===0){p.pc=op.to;snap('El PID '+p.pid+' es el hijo (fork devolvió 0) y sale del bucle.',p.pid);}
+      else{p.pc++;snap('El PID '+p.pid+' es el padre (fork devolvió un PID) y sigue en el bucle.',p.pid);}
+    }else if(op.o==='print'){
+      sal.push('soy el PID '+p.pid);p.pc++;
+      snap('El PID '+p.pid+' imprime.',p.pid);
+    }else if(op.o==='wait'){
+      const z=p.hijos.find(h=>get(h).z);
+      if(z!==undefined){procs=procs.filter(x=>x.pid!==z);p.hijos=p.hijos.filter(h=>h!==z);snap('El PID '+p.pid+' hace wait y recoge al zombi PID '+z+'.',p.pid);}
+      else{p.pc++;snap('El PID '+p.pid+' no tiene hijos: wait termina.',p.pid);}
+    }
+  }
+  return snaps;
+}
+function nf(x){return String(x);}
+function dibujar(){
+  const k=$('#c03l1-prog').value,n=+$('#c03l1-n').value;
+  if(!tr||tr.k!==k||tr.n!==n||tr.seed!==seed){tr={k:k,n:n,seed:seed,s:simular(k,n,seed)};const m=$('#c03l1-paso');m.max=tr.s.length-1;m.value=tr.s.length-1;}
+  const i=+$('#c03l1-paso').value,s=tr.s[i],T=tr.s.length-1,fin=tr.s[T];
+  $('#c03l1-n-o').textContent=n;
+  $('#c03l1-paso-o').textContent=i+' de '+T;
+  $('#c03l1-cod').textContent=codigo(k,n);
+  // árbol
+  const filas=[];
+  const hijosDe=pid=>s.procs.filter(p=>p.ppid===pid).sort((a,b)=>a.pid-b.pid);
+  function rec(p,prof){
+    filas.push('<div class="a03a-fila" style="padding-left:'+(prof*20)+'px"><span class="a03a-pid'+(p.z?' zombi':(p.pid===s.corre?' corre':''))+'">PID '+p.pid+'</span><span>lista</span><span class="a03a-est">'+(p.z?'zombi':(p.esp?'espera en wait':'listo'))+'</span></div>');
+    hijosDe(p.pid).forEach(c=>rec(c,prof+1));
+  }
+  filas.push('<div class="a03a-fila"><span class="a03a-pid fijo">PID 1</span><span>init</span><span class="a03a-est">bloqueado en wait</span></div>');
+  filas.push('<div class="a03a-fila" style="padding-left:20px"><span class="a03a-pid fijo">PID 2</span><span>consola</span><span class="a03a-est">bloqueada en wait</span></div>');
+  hijosDe(2).forEach(c=>rec(c,2));
+  hijosDe(1).filter(p=>p.pid!==2).forEach(c=>rec(c,1));
+  $('#c03l1-arbol').innerHTML=filas.join('');
+  $('#c03l1-ev').textContent=s.ev;
+  $('#c03l1-sal').innerHTML=s.sal.map(x=>'<li>'+x+'</li>').join('')||'<li class="a03a-est">(todavía nada)</li>';
+  const tot=1+fin.creados,lineas=fin.sal.length;
+  let m='Paso '+i+' de '+T+': '+s.ev+' Van '+(1+s.creados)+' procesos de '+tot+' y '+s.sal.length+' líneas de '+lineas+'. ';
+  if(k==='a')m+='Con n = '+n+' fork seguidos hay 2<sup>'+n+'</sup> = '+Math.pow(2,n)+' procesos: cada fork duplica a todos los que ya existen, y todos llegan al printf. ';
+  if(k==='b')m+='Con el break del hijo hay solo n + 1 = '+(n+1)+' procesos: cada hijo sale del bucle antes de volver a bifurcar. ';
+  if(k==='c')m+='Con wait, cada padre imprime después de todos sus hijos, así que el PID 3 siempre imprime el último; los demás todavía pueden salir en distinto orden: prueba «Otro orden». ';
+  else m+='El conjunto de líneas es el mismo en cualquier orden, pero el orden en que aparecen depende del planificador: prueba «Otro orden». ';
+  $('#c03l1-out').innerHTML='<span>'+m+'</span>';
+}
+$('#c03l1-prog').addEventListener('change',dibujar);
+$('#c03l1-n').addEventListener('input',dibujar);
+$('#c03l1-paso').addEventListener('input',dibujar);
+$('#c03l1-otro').addEventListener('click',()=>{seed++;dibujar();});
+$('#c03l1-fin').addEventListener('click',()=>{const m=$('#c03l1-paso');m.value=m.max;dibujar();});
+dibujar();
+})();
+</script>
+</body>
+</html>

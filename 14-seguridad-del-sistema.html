@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Seguridad del sistema · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="seguridad-del-sistema">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 14 DE 14</span><h1>Protección y seguridad del sistema operativo</h1><p class="lede">Todo el curso ha sido, en el fondo, una historia de separar: un proceso de otro, un usuario de otro, el programa del núcleo. Este último capítulo junta las defensas. Quién puede hacer qué con cada archivo, qué pasa si un programa tiene un error de memoria que un atacante intenta aprovechar, cómo se encierra a un programa de dudosa confianza y cómo se sabe que lo primero que corrió al encender el equipo es lo que debía ser.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Protección frente a seguridad: el mecanismo y la política</h2><div class="prose"><p>Las dos palabras se usan como sinónimos, pero un sistema operativo las distingue:</p><ul><li>La <b>protección</b> (<i>protection</i>) es el <b>mecanismo</b>: lo que permite controlar el acceso de procesos y usuarios a los recursos. Es una pieza técnica: los modos de privilegio, la MMU (<i>memory management unit</i>, la pieza del procesador que traduce y vigila las direcciones de memoria), los bits de permiso de un archivo.</li><li>La <b>seguridad</b> (<i>security</i>) es el <b>problema completo</b>: que el sistema se comporte como se espera aun frente a alguien que quiere que no lo haga. Incluye la protección, pero también las contraseñas, las actualizaciones, la cuenta con la que se arranca un servicio y el enfado de un empleado.</li></ul></div><div class="analogia"><b>Imagínalo así</b><p>Una cerradura es un mecanismo de protección: sirve igual para una casa que para una caja fuerte. La <b>política</b> es decidir quién recibe llave de cada puerta. Una buena cerradura con la llave bajo el felpudo da mala seguridad; una política perfecta con una cerradura de juguete, también. El sistema operativo ofrece las cerraduras y deja la política al administrador, y de ahí viene un principio de diseño: <b>separar el mecanismo de la política</b>, para cambiar quién puede qué sin reescribir el núcleo.</p></div><div class="prose"><p>En 1975, Jerome Saltzer y Michael Schroeder reunieron los principios que todavía se enseñan. Los más usados:</p><ul><li><b>Menor privilegio</b> (<i>least privilege</i>): cada programa y cada usuario recibe solo los permisos que necesita, y solo mientras los necesita.</li><li><b>Mediación completa</b> (<i>complete mediation</i>): cada acceso a cada objeto se comprueba, siempre. Una comprobación que se hace solo la primera vez es un agujero.</li><li><b>Valores por defecto seguros</b> (<i>fail-safe defaults</i>): sin permiso explícito, se niega.</li><li><b>Diseño abierto</b> (<i>open design</i>): la seguridad no depende de que el atacante ignore cómo funciona el sistema.</li><li><b>Economía de mecanismo</b>: lo que hace cumplir la seguridad debe ser pequeño, para poder revisarlo entero. Es el argumento a favor de los micronúcleos del capítulo 1.</li></ul></div></section>
+<section><h2>La matriz de acceso: listas de control (ACL) y capacidades</h2><div class="prose"><p>Para razonar sobre quién puede qué, Butler Lampson propuso en 1971 un modelo: la <b>matriz de acceso</b> (<i>access matrix</i>). Las filas son <b>sujetos</b> (usuarios, procesos), las columnas son <b>objetos</b> (archivos, dispositivos, otros procesos) y cada celda dice los <b>derechos</b> que el sujeto tiene sobre el objeto.</p><p>Con el sistema de juguete: tres usuarios (<code>root</code>, <code>usuario</code> e <code>invitado</code>) y tres archivos (<code>/bin/lista</code>, el programa de la lista; <code>/datos.txt</code> y <code>/secreto</code>). Una matriz así tiene 9 celdas con tres derechos cada una. Casi todas las celdas de un sistema real están vacías, por lo que nadie guarda la matriz entera: se guarda <b>por columnas</b> o <b>por filas</b>.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un evento con entradas. En la primera forma, la puerta tiene una <b>lista de invitados</b>: quien llega dice su nombre y el portero lo busca; para sacar a alguien se tacha de la lista, pero hay que saber quién eres. En la segunda, cada invitado lleva una <b>entrada</b>: quien la presenta pasa, sin importar quién sea; no se necesita saber nombres, pero revocar una entrada ya repartida es difícil y alguien puede prestársela a otro.</p></div><div class="prose"><ul><li><b>Listas de control de acceso</b> (<i>ACL, access control lists</i>): la matriz por columnas. Cada objeto lleva la lista de quién puede hacer qué con él. Es lo que usan NTFS (<i>New Technology File System</i>, el sistema de archivos de Windows), los permisos de Unix (que son una ACL mínima de nueve bits) y las ACL POSIX (<i>Portable Operating System Interface</i>) extendidas. Se revoca fácilmente editando la lista de un archivo, pero para saber qué puede hacer un usuario hay que recorrer todos los objetos.</li><li><b>Capacidades</b> (<i>capabilities</i>): la matriz por filas. Cada sujeto lleva una lista de referencias infalsificables, y poseerlas es el permiso. En Unix, un <b>descriptor de archivo</b> es una capacidad: tras <code>open</code>, quien tiene el descriptor puede leer, aunque después alguien cambie los permisos del archivo. Es también la base de los micronúcleos como seL4 (el último apartado) y de las llamadas que pasan un descriptor por un <i>socket</i>.</li></ul></div><figure class="fig fig-esquema" id="14-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:740px" role="img" aria-label="La matriz de acceso del sistema de juguete con tres usuarios, root, usuario e invitado, y tres archivos, lista, datos.txt y secreto. Cada celda dice los permisos de lectura, escritura y ejecución. Leída por columnas es la lista de control de acceso de cada archivo: lista, root rwx, usuario r-x, invitado r-x; datos.txt, root rw-, usuario rw-, invitado sin permisos; secreto, solo root rw-. Leída por filas es la lista de capacidades de cada usuario: root tiene los tres archivos, usuario tiene lista y datos.txt, invitado solo lista." xmlns="http://www.w3.org/2000/svg">
+
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UNA MATRIZ DE ACCESO, LEÍDA POR COLUMNAS (ACL) Y POR FILAS (CAPACIDADES)</text>
+<rect x="130" y="34" width="112" height="30" rx="6" class="c-fis"/>
+<text x="186.0" y="53.0" class="t t-s t-b" text-anchor="middle">/bin/lista</text>
+<rect x="250" y="34" width="112" height="30" rx="6" class="c-fis"/>
+<text x="306.0" y="53.0" class="t t-s t-b" text-anchor="middle">/datos.txt</text>
+<rect x="370" y="34" width="112" height="30" rx="6" class="c-fis"/>
+<text x="426.0" y="53.0" class="t t-s t-b" text-anchor="middle">/secreto</text>
+<rect x="20" y="70" width="100" height="32" rx="6" class="c-apl"/>
+<text x="70.0" y="90.0" class="t t-s t-b" text-anchor="middle">root</text>
+<rect x="130" y="70" width="112" height="32" rx="6" class="c-enl"/>
+<text x="186.0" y="92" class="t t-s t-b t-mono" text-anchor="middle">rwx</text>
+<rect x="250" y="70" width="112" height="32" rx="6" class="c-enl"/>
+<text x="306.0" y="92" class="t t-s t-b t-mono" text-anchor="middle">rw-</text>
+<rect x="370" y="70" width="112" height="32" rx="6" class="c-enl"/>
+<text x="426.0" y="92" class="t t-s t-b t-mono" text-anchor="middle">rw-</text>
+<rect x="20" y="110" width="100" height="32" rx="6" class="c-apl"/>
+<text x="70.0" y="130.0" class="t t-s t-b" text-anchor="middle">usuario</text>
+<rect x="130" y="110" width="112" height="32" rx="6" class="c-enl"/>
+<text x="186.0" y="132" class="t t-s t-b t-mono" text-anchor="middle">r-x</text>
+<rect x="250" y="110" width="112" height="32" rx="6" class="c-enl"/>
+<text x="306.0" y="132" class="t t-s t-b t-mono" text-anchor="middle">rw-</text>
+<rect x="370" y="110" width="112" height="32" rx="6" class="caja"/>
+<text x="426.0" y="132" class="t t-s t-b t-mono" text-anchor="middle">---</text>
+<rect x="20" y="150" width="100" height="32" rx="6" class="c-apl"/>
+<text x="70.0" y="170.0" class="t t-s t-b" text-anchor="middle">invitado</text>
+<rect x="130" y="150" width="112" height="32" rx="6" class="c-enl"/>
+<text x="186.0" y="172" class="t t-s t-b t-mono" text-anchor="middle">r-x</text>
+<rect x="250" y="150" width="112" height="32" rx="6" class="caja"/>
+<text x="306.0" y="172" class="t t-s t-b t-mono" text-anchor="middle">---</text>
+<rect x="370" y="150" width="112" height="32" rx="6" class="caja"/>
+<text x="426.0" y="172" class="t t-s t-b t-mono" text-anchor="middle">---</text>
+<text x="306.0" y="204" class="t t-xs t-m" text-anchor="middle">por columna: la ACL de cada archivo</text>
+<text x="520" y="56" class="t t-b" text-anchor="start">ACL: quién puede qué con cada archivo</text>
+<rect x="520" y="76" width="360" height="62" rx="6" class="caja"/>
+<text x="530" y="93" class="t t-s t-b t-mono" text-anchor="start">/bin/lista</text>
+<text x="530" y="112" class="t t-xs t-mono" text-anchor="start">root: rwx  usuario: r-x</text>
+<text x="530" y="128" class="t t-xs t-mono" text-anchor="start">invitado: r-x</text>
+<rect x="520" y="146" width="360" height="62" rx="6" class="caja"/>
+<text x="530" y="163" class="t t-s t-b t-mono" text-anchor="start">/datos.txt</text>
+<text x="530" y="182" class="t t-xs t-mono" text-anchor="start">root: rw-  usuario: rw-</text>
+<text x="530" y="198" class="t t-xs t-mono" text-anchor="start">(nadie más)</text>
+<rect x="520" y="216" width="360" height="62" rx="6" class="caja"/>
+<text x="530" y="233" class="t t-s t-b t-mono" text-anchor="start">/secreto</text>
+<text x="530" y="252" class="t t-xs t-mono" text-anchor="start">root: rw-</text>
+<text x="530" y="268" class="t t-xs t-mono" text-anchor="start">(nadie más)</text>
+<text x="20" y="270" class="t t-b" text-anchor="start">Capacidades: lo que lleva cada usuario</text>
+<rect x="20" y="288" width="280" height="74" rx="6" class="caja"/>
+<text x="30" y="306" class="t t-s t-b" text-anchor="start">root</text>
+<text x="30" y="324" class="t t-xs t-mono" text-anchor="start">/bin/lista: rwx</text>
+<text x="30" y="339" class="t t-xs t-mono" text-anchor="start">/datos.txt: rw-</text>
+<text x="30" y="354" class="t t-xs t-mono" text-anchor="start">/secreto: rw-</text>
+<rect x="310" y="288" width="280" height="74" rx="6" class="caja"/>
+<text x="320" y="306" class="t t-s t-b" text-anchor="start">usuario</text>
+<text x="320" y="324" class="t t-xs t-mono" text-anchor="start">/bin/lista: r-x</text>
+<text x="320" y="339" class="t t-xs t-mono" text-anchor="start">/datos.txt: rw-</text>
+<rect x="600" y="288" width="280" height="74" rx="6" class="caja"/>
+<text x="610" y="306" class="t t-s t-b" text-anchor="start">invitado</text>
+<text x="610" y="324" class="t t-xs t-mono" text-anchor="start">/bin/lista: r-x</text>
+<rect x="20" y="382" width="860" height="82" rx="6" class="caja"/>
+<text x="34" y="402" class="t t-s" text-anchor="start">ACL: la lista vive con el objeto; para revocar a alguien se edita una lista. Se pregunta «¿quién es usted?» (Unix, NTFS).</text>
+<text x="34" y="422" class="t t-s" text-anchor="start">Capacidades: la lista vive con el sujeto; tener la referencia es tener el permiso, sin importar quién seas (descriptores de archivo, seL4).</text>
+<text x="34" y="442" class="t t-s" text-anchor="start">En Unix conviven: los permisos del archivo son una ACL de 9 bits; el descriptor que devuelve open es una capacidad.</text>
+<text x="34" y="458" class="t t-xs t-m" text-anchor="start">Por eso un descriptor abierto sigue valiendo aunque después cambien los permisos del archivo.</text>
+</svg></div><figcaption><b>La matriz de acceso del juguete, por columnas y por filas.</b> Arriba a la izquierda, la matriz de tres usuarios por tres archivos. A la derecha, la ACL de cada archivo (por columnas). Abajo, las capacidades de cada usuario (por filas). Son la misma información guardada de dos maneras con ventajas opuestas.</figcaption></figure><div class="lab" id="14-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Matriz de acceso interactiva: asigna permisos a usuarios y archivos, y mírala convertida en ACL y en capacidades</h3></div><p class="hint">Enciende y apaga los bits r, w y x de cada celda y mira cómo se reescriben a la vez las ACL y las capacidades. Pregunta si un usuario puede leer, escribir o ejecutar un archivo. Dale al invitado permiso de escribir sobre <code>/bin/lista</code> y mira la alarma: el programa que todos los usuarios ejecutan pasa a poder ser cambiado por cualquiera.</p><style>
+[id="14-lab-1"] table.so14a-t{border-collapse:collapse;font:500 .84rem var(--f-mono);width:100%}
+[id="14-lab-1"] .so14a-t th,[id="14-lab-1"] .so14a-t td{border:1px solid var(--line);padding:6px 8px;text-align:center}
+[id="14-lab-1"] .so14a-t th{font:700 .78rem var(--f-display);color:var(--muted);background:var(--paper)}
+[id="14-lab-1"] .so14a-t th.f{text-align:left}
+[id="14-lab-1"] .so14a-bit{display:inline-flex;gap:3px}
+[id="14-lab-1"] .so14a-bit button{font:700 .8rem var(--f-mono);width:28px;height:28px;padding:0;border-radius:5px;border:1.5px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer}
+[id="14-lab-1"] .so14a-bit button[aria-pressed="true"]{background:var(--c-enl-s);border-color:var(--c-enl);color:var(--ink)}
+[id="14-lab-1"] .so14a-bit button.w[aria-pressed="true"]{background:var(--c-apl-s);border-color:var(--c-apl)}
+[id="14-lab-1"] .so14a-pan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+[id="14-lab-1"] .so14a-card{border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);display:grid;gap:2px}
+[id="14-lab-1"] .so14a-card h4{margin:0 0 2px;font:700 .86rem var(--f-display)}
+[id="14-lab-1"] .so14a-card div{font:500 .8rem var(--f-mono)}
+[id="14-lab-1"] .so14a-card .nada{color:var(--muted)}
+[id="14-lab-1"] .so14a-sec{font:700 .78rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+[id="14-lab-1"] .so14a-fila{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+[id="14-lab-1"] .so14a-fila label{display:grid;gap:3px;font:500 .86rem var(--f-display)}
+</style>
+<div style="overflow-x:auto"><table class="so14a-t" id="so14a-t" aria-label="Matriz de acceso: filas usuarios, columnas archivos"></table></div>
+<div class="btns">
+  <button type="button" id="so14a-ini">Valores del sistema de juguete</button>
+  <button type="button" id="so14a-vac">Vaciar la matriz</button>
+</div>
+<div class="so14a-sec">Por columnas: la lista de control de acceso (ACL) de cada archivo</div>
+<div class="so14a-pan" id="so14a-acl" aria-hidden="true"></div>
+<div class="so14a-sec">Por filas: las capacidades de cada usuario</div>
+<div class="so14a-pan" id="so14a-cap" aria-hidden="true"></div>
+<div class="so14a-fila">
+  <label>¿Puede…<select id="so14a-u"></select></label>
+  <label>…hacer<select id="so14a-a"><option value="0">leer</option><option value="1">escribir</option><option value="2">ejecutar</option></select></label>
+  <label>…sobre<select id="so14a-f"></select></label>
+</div>
+<div class="readout texto" id="so14a-out" aria-live="polite"></div>
+<p class="hint">Valores del juguete: <code>/bin/lista</code> con modo 0755 de root, <code>/datos.txt</code> con 0640 de usuario (grupo staff, del que solo usuario es miembro) y <code>/secreto</code> con 0600 de root. root puede leer y escribir cualquier archivo aunque el modo no se lo diga, por eso aparece con rw-. Cada celda tiene tres botones: r (leer), w (escribir) y x (ejecutar).</p></div></section>
+<section><h2>Usuarios, grupos y permisos en Unix, <code>setuid</code> y el principio de menor privilegio</h2><div class="prose"><p>En Unix, cada proceso tiene un <b>identificador de usuario</b> (<i>uid</i>) y uno o más <b>identificadores de grupo</b> (<i>gid</i>), y cada archivo tiene un propietario, un grupo y <b>nueve bits de permiso</b>: tres de lectura, escritura y ejecución para el propietario, tres para el grupo y tres para todos los demás (<i>others</i>). <code>ls -l</code> los muestra como <code>-rw-r-----</code>, y <code>chmod</code> los cambia. En octal, <code>rw-</code> es 6 (4 + 2), <code>r--</code> es 4 y <code>---</code> es 0: el modo <code>-rw-r-----</code> es 0640.</p><p>El orden de la comprobación tiene un detalle que sorprende: se aplican <b>solo los bits del primer grupo que corresponde</b>. Si eres el propietario, valen los bits del propietario, aunque el grupo tenga más permisos que tú. Si no, y estás en el grupo, valen los del grupo. Si no, los de otros. El uid 0, <code>root</code>, se salta la comprobación (salvo para ejecutar un archivo que no tenga ningún bit <code>x</code>). Para los directorios, <code>x</code> significa «poder atravesarlo»: sin él no puedes llegar a los archivos que contiene, aunque conozcas el nombre. Otros bits: el <b>bit pegajoso</b> (<i>sticky</i>) de <code>/tmp</code>, que impide borrar los archivos de otro aunque el directorio sea de escritura pública, y <code>umask</code>, que quita permisos a los archivos nuevos.</p></div><figure class="fig fig-esquema" id="14-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:740px" role="img" aria-label="Los permisos de Unix de datos.txt, modo 0640, propietario usuario, grupo staff. Nueve bits en tres grupos de tres: propietario rw-, grupo r--, otros sin permisos, que valen 6, 4 y 0 en octal. Abajo, el orden de la comprobación: si el uid del proceso es el del propietario, se aplican los bits del propietario y no se mira más; si no, si el proceso pertenece al grupo, se aplican los del grupo; si no, los de otros. El uid 0 se salta la comprobación salvo para ejecutar." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a14b-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LOS NUEVE BITS DE PERMISO Y EL ORDEN DE LA COMPROBACIÓN</text>
+<text x="450" y="54" class="t t-mono t-b" text-anchor="middle">-rw-r-----  1  usuario  staff  datos.txt        modo 0640</text>
+<rect x="40" y="74" width="260" height="112" rx="6" class="c-enl"/>
+<text x="170" y="96" class="t t-s t-b" text-anchor="middle">Propietario (usuario)</text>
+<rect x="60" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="92" y="130" class="t t-b t-mono" text-anchor="middle">r</text>
+<text x="92" y="158" class="t t-xs t-m" text-anchor="middle">leer</text>
+<rect x="134" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="166" y="130" class="t t-b t-mono" text-anchor="middle">w</text>
+<text x="166" y="158" class="t t-xs t-m" text-anchor="middle">escribir</text>
+<rect x="208" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="240" y="130" class="t t-b t-mono" text-anchor="middle">-</text>
+<text x="240" y="158" class="t t-xs t-m" text-anchor="middle">ejecutar</text>
+<text x="170" y="178" class="t t-xs t-mono" text-anchor="middle">octal: 6 = 4 + 2</text>
+<rect x="320" y="74" width="260" height="112" rx="6" class="c-red"/>
+<text x="450" y="96" class="t t-s t-b" text-anchor="middle">Grupo (staff)</text>
+<rect x="340" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="372" y="130" class="t t-b t-mono" text-anchor="middle">r</text>
+<text x="372" y="158" class="t t-xs t-m" text-anchor="middle">leer</text>
+<rect x="414" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="446" y="130" class="t t-b t-mono" text-anchor="middle">-</text>
+<text x="446" y="158" class="t t-xs t-m" text-anchor="middle">escribir</text>
+<rect x="488" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="520" y="130" class="t t-b t-mono" text-anchor="middle">-</text>
+<text x="520" y="158" class="t t-xs t-m" text-anchor="middle">ejecutar</text>
+<text x="450" y="178" class="t t-xs t-mono" text-anchor="middle">octal: 4</text>
+<rect x="600" y="74" width="260" height="112" rx="6" class="c-apl"/>
+<text x="730" y="96" class="t t-s t-b" text-anchor="middle">Otros</text>
+<rect x="620" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="652" y="130" class="t t-b t-mono" text-anchor="middle">-</text>
+<text x="652" y="158" class="t t-xs t-m" text-anchor="middle">leer</text>
+<rect x="694" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="726" y="130" class="t t-b t-mono" text-anchor="middle">-</text>
+<text x="726" y="158" class="t t-xs t-m" text-anchor="middle">escribir</text>
+<rect x="768" y="108" width="64" height="34" rx="4" class="caja"/>
+<text x="800" y="130" class="t t-b t-mono" text-anchor="middle">-</text>
+<text x="800" y="158" class="t t-xs t-m" text-anchor="middle">ejecutar</text>
+<text x="730" y="178" class="t t-xs t-mono" text-anchor="middle">octal: 0</text>
+<text x="20" y="218" class="t t-s t-b" text-anchor="start">¿Qué permisos le toca a un proceso? Se mira en este orden y se aplica el primero que corresponde:</text>
+<rect x="20" y="232" width="34" height="34" rx="17" class="c-fis"/>
+<text x="37" y="254" class="t t-b" text-anchor="middle">1</text>
+<rect x="64" y="232" width="816" height="34" rx="6" class="caja"/>
+<text x="76" y="254" class="t t-s t-b" text-anchor="start">¿uid 0 (root)?</text>
+<text x="320" y="254" class="t t-s" text-anchor="start">se salta la comprobación (menos ejecutar sin ningún bit x)</text>
+<line x1="37" y1="266" x2="37" y2="276" class="ln" marker-end="url(#a14b-muted)" style="stroke-width:1.4"/>
+<rect x="20" y="276" width="34" height="34" rx="17" class="c-enl"/>
+<text x="37" y="298" class="t t-b" text-anchor="middle">2</text>
+<rect x="64" y="276" width="816" height="34" rx="6" class="caja"/>
+<text x="76" y="298" class="t t-s t-b" text-anchor="start">¿uid = propietario?</text>
+<text x="320" y="298" class="t t-s" text-anchor="start">solo valen los bits del propietario, aunque el grupo tenga más</text>
+<line x1="37" y1="310" x2="37" y2="320" class="ln" marker-end="url(#a14b-muted)" style="stroke-width:1.4"/>
+<rect x="20" y="320" width="34" height="34" rx="17" class="c-red"/>
+<text x="37" y="342" class="t t-b" text-anchor="middle">3</text>
+<rect x="64" y="320" width="816" height="34" rx="6" class="caja"/>
+<text x="76" y="342" class="t t-s t-b" text-anchor="start">¿está en el grupo?</text>
+<text x="320" y="342" class="t t-s" text-anchor="start">valen los bits del grupo</text>
+<line x1="37" y1="354" x2="37" y2="364" class="ln" marker-end="url(#a14b-muted)" style="stroke-width:1.4"/>
+<rect x="20" y="364" width="34" height="34" rx="17" class="c-apl"/>
+<text x="37" y="386" class="t t-b" text-anchor="middle">4</text>
+<rect x="64" y="364" width="816" height="34" rx="6" class="caja"/>
+<text x="76" y="386" class="t t-s t-b" text-anchor="start">ninguna de las anteriores</text>
+<text x="320" y="386" class="t t-s" text-anchor="start">valen los bits de otros</text>
+<rect x="20" y="412" width="860" height="22" rx="6" class="caja"/>
+<text x="450" y="427" class="t t-xs" text-anchor="middle">Con 0640: usuario lee y escribe, un miembro de staff solo lee y el invitado no abre el archivo (EACCES).</text>
+</svg></div><figcaption><b>Los nueve bits y el orden de la comprobación.</b> El modo 0640 de <code>/datos.txt</code>: el propietario lee y escribe (6), el grupo staff solo lee (4) y los demás no tienen nada (0). Abajo, el orden: root se salta la comprobación; si el uid es el del propietario, valen sus bits; si no, si está en el grupo, valen los del grupo; si no, los de otros.</figcaption></figure><div class="prose"><h3><code>setuid</code>: un permiso prestado</h3><p>Hay un problema: <code>/etc/shadow</code> o su equivalente guarda las contraseñas y solo <code>root</code> debe escribirlo, pero cualquier usuario debe poder cambiar la suya. La solución de Unix es el bit <b><code>setuid</code></b>: un programa marcado con él corre con los permisos de <b>su propietario</b>, no de quien lo lanza. El proceso tiene entonces dos identidades: el uid <b>real</b> (quien lo lanzó) y el uid <b>efectivo</b> (con el que se hacen las comprobaciones). <code>passwd</code> es de <code>root</code> con el bit <code>setuid</code>: cuando un usuario lo ejecuta, su uid efectivo es 0 durante el tiempo que dura el programa. Es potente y peligroso, porque un error en cualquier programa <code>setuid</code> es una escalada de privilegios. Por eso se usa con <b>menor privilegio</b>: se mantiene el privilegio solo el tiempo mínimo y se descarta con <code>setuid(2)</code> en cuanto se puede.</p></div><figure class="fig fig-flujo" id="14-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 590" style="min-width:760px" role="img" aria-label="Cambiar la contraseña con el bit setuid. Participantes: el shell de un usuario con uid 1000, el núcleo, el proceso passwd y el archivo de contraseñas, que pertenece a root. 1, el shell lanza passwd con exec. 2, el núcleo ve que el archivo de passwd es de root y tiene el bit setuid, y crea el proceso con uid real 1000 y uid efectivo 0. 3, passwd pide abrir el archivo de contraseñas para escribir. 4, el núcleo compara con el uid efectivo, 0, que es root, y concede. 5, el núcleo devuelve el descriptor y passwd escribe la nueva contraseña. 6, passwd termina con exit. 7, el shell recoge el resultado con wait y sigue con uid 1000: nada quedó elevado." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a14s-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a14s-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a14s-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a14s-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">SETUID: UN PERMISO PRESTADO SOLO MIENTRAS CORRE PASSWD</text>
+<rect x="20" y="40" width="140" height="44" rx="6" class="c-apl"/>
+<text x="90.0" y="59.0" class="t t-s t-b" text-anchor="middle">Shell</text>
+<text x="90.0" y="74.0" class="t t-xs t-m" text-anchor="middle">uid 1000</text>
+<line x1="90" y1="84" x2="90" y2="515" class="vida"/>
+<rect x="220" y="40" width="140" height="44" rx="6" class="c-red"/>
+<text x="290.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="290.0" y="74.0" class="t t-xs t-m" text-anchor="middle">comprueba permisos</text>
+<line x1="290" y1="84" x2="290" y2="515" class="vida"/>
+<rect x="430" y="40" width="140" height="44" rx="6" class="c-enl"/>
+<text x="500.0" y="59.0" class="t t-s t-b" text-anchor="middle">passwd</text>
+<text x="500.0" y="74.0" class="t t-xs t-m" text-anchor="middle">de root, con setuid</text>
+<line x1="500" y1="84" x2="500" y2="515" class="vida"/>
+<rect x="630" y="40" width="140" height="44" rx="6" class="c-fis"/>
+<text x="700.0" y="59.0" class="t t-s t-b" text-anchor="middle">Contraseñas</text>
+<text x="700.0" y="74.0" class="t t-xs t-m" text-anchor="middle">archivo de root</text>
+<line x1="700" y1="84" x2="700" y2="515" class="vida"/>
+<line x1="94" y1="124" x2="286" y2="124" class="ln s-apl" marker-end="url(#a14s-apl)" style="stroke-width:1.8"/>
+<text x="190.0" y="116" class="t t-s t-b k-apl" text-anchor="middle">① exec(&quot;passwd&quot;)</text>
+<text x="190.0" y="140" class="t t-xs t-mono" text-anchor="middle">el shell lo lanza</text>
+<line x1="294" y1="184" x2="496" y2="184" class="ln s-red" marker-end="url(#a14s-red)" style="stroke-width:1.8"/>
+<text x="395.0" y="176" class="t t-s t-b k-red" text-anchor="middle">② crea el proceso</text>
+<text x="395.0" y="200" class="t t-xs t-mono" text-anchor="middle">real 1000, efectivo 0</text>
+<line x1="496" y1="244" x2="294" y2="244" class="ln s-enl" marker-end="url(#a14s-enl)" style="stroke-width:1.8"/>
+<text x="395.0" y="236" class="t t-s t-b k-enl" text-anchor="middle">③ open(contraseñas, escribir)</text>
+<text x="395.0" y="260" class="t t-xs t-mono" text-anchor="middle">pide escribir</text>
+<line x1="294" y1="304" x2="696" y2="304" class="ln s-red" marker-end="url(#a14s-red)" style="stroke-width:1.8"/>
+<text x="495.0" y="296" class="t t-s t-b k-red" text-anchor="middle">④ ¿el uid efectivo puede escribir?</text>
+<text x="495.0" y="320" class="t t-xs t-mono" text-anchor="middle">uid efectivo 0 = root: sí</text>
+<line x1="294" y1="364" x2="496" y2="364" class="ln s-red" marker-end="url(#a14s-red)" style="stroke-width:1.8"/>
+<text x="395.0" y="356" class="t t-s t-b k-red" text-anchor="middle">⑤ devuelve el descriptor</text>
+<text x="395.0" y="380" class="t t-xs t-mono" text-anchor="middle">passwd escribe la clave nueva</text>
+<line x1="496" y1="424" x2="294" y2="424" class="ln s-enl" marker-end="url(#a14s-enl)" style="stroke-width:1.8"/>
+<text x="395.0" y="416" class="t t-s t-b k-enl" text-anchor="middle">⑥ exit(0)</text>
+<text x="395.0" y="440" class="t t-xs t-mono" text-anchor="middle">el proceso termina</text>
+<line x1="286" y1="484" x2="94" y2="484" class="ln s-apl" marker-end="url(#a14s-apl)" style="stroke-width:1.8"/>
+<text x="190.0" y="476" class="t t-s t-b k-apl" text-anchor="middle">⑦ wait() devuelve 0</text>
+<text x="190.0" y="500" class="t t-xs t-mono" text-anchor="middle">el shell sigue con uid 1000</text>
+<rect x="790" y="100" width="8" height="70" rx="3" class="c-apl"/>
+<text x="806" y="132" class="t t-s t-b" text-anchor="start">Lanzar</text>
+<rect x="790" y="170" width="8" height="70" rx="3" class="c-red"/>
+<text x="806" y="198" class="t t-s t-b" text-anchor="start">Elevar</text>
+<rect x="790" y="240" width="8" height="190" rx="3" class="c-fis"/>
+<text x="806" y="320" class="t t-s t-b" text-anchor="start">Usar</text>
+<rect x="790" y="430" width="8" height="70" rx="3" class="c-enl"/>
+<text x="806" y="462" class="t t-s t-b" text-anchor="start">Volver</text>
+<text x="450" y="545" class="t t-s t-b" text-anchor="middle">uid real = quién lo lanzó (1000); uid efectivo = con el que se comprueban los permisos (0, solo mientras corre)</text>
+<text x="450" y="568" class="t t-xs t-m" text-anchor="middle">Al terminar passwd, el shell no heredó nada: su uid efectivo sigue siendo el real.</text>
+</svg></div><figcaption><b>Cambiar la contraseña con <code>setuid</code>.</b> Cuatro participantes: el shell de un usuario (uid 1000), el núcleo, <code>passwd</code> y el archivo de contraseñas, que es de <code>root</code>. El núcleo crea el proceso <code>passwd</code> con el uid real 1000 (quien lo lanzó) y el uid efectivo 0 (el del propietario del programa); al abrir el archivo, compara con el efectivo y concede. A la derecha, las fases; al terminar, el shell sigue con su uid de siempre.</figcaption></figure><div class="prose"><p>Linux descompuso además el poder de <code>root</code> en unas cuarenta <b>capacidades</b> (<i>capabilities</i>, nombre desafortunado que no es el de arriba): <code>CAP_NET_BIND_SERVICE</code> permite escuchar en puertos menores de 1024; <code>CAP_SYS_TIME</code>, cambiar la hora; <code>CAP_SYS_ADMIN</code>, un comodín gigante. Un servidor web puede arrancar con la primera sola, sin ser <code>root</code>.</p><h3>El sistema de juguete gana usuarios y permisos</h3><p>El sistema de juguete incorpora a la tabla de procesos el uid y el gid, y a cada inodo del capítulo 11 un propietario, un grupo y un modo de 9 bits. <code>init</code> corre como <code>root</code> (uid 0) y lanza a la consola (PID 2) con el uid 1000, <code>usuario</code>; <code>lista</code> hereda ese uid. El juguete no tiene <code>setuid(2)</code>: el uid se fija al crear el proceso. Dos cambios:</p><ol class="steps"><li><span><code>open</code> (llamada 17) comprueba el modo según la regla de arriba. Si no hay permiso, <code>a0</code> vale −13 (<code>EACCES</code>) y no se crea ningún descriptor.</span></li><li><span>La llamada nueva, la número 20, es <code>chmod(ruta, modo)</code>: cambia el modo de un archivo, y el núcleo la acepta solo si el uid del proceso es el del propietario o es 0.</span></li></ol><p>La consola abre <code>/datos.txt</code> (modo 0640, de <code>usuario</code>): el uid coincide con el propietario, <code>rw-</code> incluye lectura, y el núcleo devuelve el descriptor 3. Abre <code>/secreto</code> (modo 0600, de <code>root</code>): no es el propietario, no está en el grupo, y los bits de otros valen cero: <code>a0 = −13</code>.</p></div><figure class="fig fig-flujo" id="14-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 560" style="min-width:760px" role="img" aria-label="Abrir un archivo con permisos en el sistema de juguete. Participantes: un proceso con uid 1000, el núcleo y el inodo del archivo. Caso 1, pasos 1 a 3: open de datos.txt, llamada 17; el núcleo lee el inodo, modo 0640 y propietario uid 1000; el uid coincide y rw- incluye lectura, así que devuelve el descriptor 3 en a0. Caso 2, pasos 4 a 6: open de secreto, modo 0600, propietario root; el uid 1000 no es el propietario ni del grupo y otros no tienen permisos, así que a0 vale menos 13, EACCES. Caso 3, pasos 7 a 9: chmod de datos.txt a 0600, llamada 20, que solo acepta del propietario o de root." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a14c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a14c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a14c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a14c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">OPEN Y CHMOD EN EL SISTEMA DE JUGUETE: DÓNDE SE DECIDE EL PERMISO</text>
+<rect x="20" y="40" width="160" height="44" rx="6" class="c-apl"/>
+<text x="100.0" y="59.0" class="t t-s t-b" text-anchor="middle">Proceso</text>
+<text x="100.0" y="74.0" class="t t-xs t-m" text-anchor="middle">uid 1000 (usuario)</text>
+<line x1="100" y1="84" x2="100" y2="535" class="vida"/>
+<rect x="320" y="40" width="160" height="44" rx="6" class="c-red"/>
+<text x="400.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="400.0" y="74.0" class="t t-xs t-m" text-anchor="middle">comprueba permisos</text>
+<line x1="400" y1="84" x2="400" y2="535" class="vida"/>
+<rect x="620" y="40" width="160" height="44" rx="6" class="c-fis"/>
+<text x="700.0" y="59.0" class="t t-s t-b" text-anchor="middle">Inodo</text>
+<text x="700.0" y="74.0" class="t t-xs t-m" text-anchor="middle">modo, uid y gid</text>
+<line x1="700" y1="84" x2="700" y2="535" class="vida"/>
+<rect x="20" y="98" width="860" height="128" rx="6" class="c-enl" opacity=".35"/>
+<text x="30" y="116" class="t t-s t-b" text-anchor="start">Caso 1: /datos.txt (0640, propietario uid 1000)</text>
+<line x1="104" y1="150" x2="396" y2="150" class="ln s-apl" marker-end="url(#a14c-apl)" style="stroke-width:1.8"/>
+<text x="250.0" y="142" class="t t-s t-b k-apl" text-anchor="middle">① open(&quot;/datos.txt&quot;, lectura)  a7 = 17</text>
+<line x1="404" y1="186" x2="696" y2="186" class="ln s-red" marker-end="url(#a14c-red)" style="stroke-width:1.8"/>
+<text x="550.0" y="178" class="t t-s t-b k-red" text-anchor="middle">② lee el inodo</text>
+<text x="550.0" y="202" class="t t-xs t-mono" text-anchor="middle">modo 0640, uid 1000</text>
+<line x1="396" y1="222" x2="104" y2="222" class="ln s-enl" marker-end="url(#a14c-enl)" style="stroke-width:1.8"/>
+<text x="250.0" y="214" class="t t-s t-b k-enl" text-anchor="middle">③ uid = propietario, rw- incluye leer: a0 = 3</text>
+<rect x="20" y="242" width="860" height="112" rx="6" class="c-apl" opacity=".35"/>
+<text x="30" y="260" class="t t-s t-b" text-anchor="start">Caso 2: /secreto (0600, propietario uid 0)</text>
+<line x1="104" y1="292" x2="396" y2="292" class="ln s-apl" marker-end="url(#a14c-apl)" style="stroke-width:1.8"/>
+<text x="250.0" y="284" class="t t-s t-b k-apl" text-anchor="middle">④ open(&quot;/secreto&quot;, lectura)</text>
+<line x1="404" y1="322" x2="696" y2="322" class="ln s-red" marker-end="url(#a14c-red)" style="stroke-width:1.8"/>
+<text x="550.0" y="314" class="t t-s t-b k-red" text-anchor="middle">⑤ modo 0600, uid 0: no es dueño, no es del grupo</text>
+<line x1="396" y1="348" x2="104" y2="348" class="ln s-apl" marker-end="url(#a14c-apl)" style="stroke-width:1.8"/>
+<text x="250.0" y="340" class="t t-s t-b k-apl" text-anchor="middle">⑥ a0 = -13 (EACCES)</text>
+<rect x="20" y="370" width="860" height="150" rx="6" class="c-tra" opacity=".3"/>
+<text x="30" y="388" class="t t-s t-b" text-anchor="start">Caso 3: /datos.txt, cambiar los permisos</text>
+<line x1="104" y1="422" x2="396" y2="422" class="ln s-tra" marker-end="url(#a14c-tra)" style="stroke-width:1.8"/>
+<text x="250.0" y="414" class="t t-s t-b k-tra" text-anchor="middle">⑦ chmod(&quot;/datos.txt&quot;, 0600)  a7 = 20</text>
+<line x1="404" y1="458" x2="696" y2="458" class="ln s-red" marker-end="url(#a14c-red)" style="stroke-width:1.8"/>
+<text x="550.0" y="450" class="t t-s t-b k-red" text-anchor="middle">⑧ ¿uid = propietario o root? sí: guarda 0600</text>
+<line x1="396" y1="494" x2="104" y2="494" class="ln s-tra" marker-end="url(#a14c-tra)" style="stroke-width:1.8"/>
+<text x="250.0" y="486" class="t t-s t-b k-tra" text-anchor="middle">⑨ a0 = 0</text>
+</svg></div><figcaption><b>Abrir y cambiar permisos en el juguete.</b> Tres casos: <code>open</code> de <code>/datos.txt</code> desde el uid 1000, que el núcleo concede porque el uid es el del propietario; <code>open</code> de <code>/secreto</code>, que rechaza con −13; y <code>chmod</code>, que solo acepta del propietario o de <code>root</code>.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Revisa permisos y propietarios</h3></div><p>Vas a mirar los permisos de archivos del sistema y los grupos a los que perteneces. Son comandos de solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>(Get-Acl C:\Windows\System32\drivers\etc\hosts).Access | Select-Object IdentityReference, FileSystemRights, AccessControlType</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>whoami /groups</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>ls -l /etc/hosts /etc/passwd /usr/bin/passwd</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>id</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ls -l /etc/hosts /etc/passwd /etc/shadow /usr/bin/passwd</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>id</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En Linux y macOS, mira la primera columna de cada línea. En <code>/usr/bin/passwd</code>, una <code>s</code> en el lugar de la <code>x</code> del propietario (<code>-rwsr-xr-x</code>) es el bit <code>setuid</code>. En Linux, <code>ls -l /etc/shadow</code> puede decirte que no tienes permiso: eso también es un resultado.</span></li><li><span>Corre <code>id</code> y mira tu uid, tu gid y los grupos adicionales. En Windows, <code>whoami /groups</code> muestra también el nivel de integridad.</span></li></ol><p><b>Qué observar:</b> qué archivos del sistema puedes leer pero no escribir (<code>/etc/hosts</code> suele ser <code>rw-r--r--</code> de <code>root</code>: todos leen, solo <code>root</code> escribe) y que el archivo de contraseñas no lo puede leer cualquier usuario. En Windows, <code>Users</code> suele tener <code>ReadAndExecute</code> sobre <code>hosts</code> mientras <code>SYSTEM</code> y <code>Administrators</code> tienen <code>FullControl</code>: la misma idea con otra sintaxis.</p></div></section>
+<section><h2>El modelo de Windows: identificadores de seguridad, tokens y niveles de integridad</h2><div class="prose"><p>Windows no usa uid sino <b>identificadores de seguridad</b> (<i>SID</i>, <i>security identifier</i>): cadenas como <code>S-1-5-18</code> (el sistema, <code>SYSTEM</code>) o <code>S-1-5-32-544</code> (el grupo de administradores) que identifican a un usuario, un grupo o un servicio, y que son únicas dentro del dominio o de la máquina. Cuando alguien inicia sesión, el sistema crea un <b>token de acceso</b> (<i>access token</i>) que viaja con cada proceso del usuario y contiene su SID, los SID de todos sus grupos y una lista de <b>privilegios</b> (como «apagar el sistema» o «depurar programas»).</p><p>Cada objeto asegurable (archivo, clave del registro, proceso) lleva un <b>descriptor de seguridad</b> con una <b>DACL</b> (<i>discretionary access control list</i>): una lista de entradas, cada una con un SID, un derecho y si lo <b>permite o lo niega</b>. Para decidir, el sistema recorre las entradas de la DACL en orden con el token del proceso: si una entrada que le corresponde niega un derecho que se pidió, deniega en el acto; si las entradas que permiten ya cubren, juntas, todo lo pedido, concede; y si llega al final sin cubrirlo, deniega. Por eso las entradas de negar se colocan antes que las de permitir. Es una ACL de verdad, mucho más fina que los tres grupos de Unix (el resultado de <code>Get-Acl</code> de la práctica anterior es una).</p><p>Windows añade una capa <b>obligatoria</b>: los <b>niveles de integridad</b> (<i>integrity levels</i>), de menor a mayor: bajo, medio, alto y sistema. Cada proceso y cada objeto tiene uno, y un proceso <b>no puede escribir</b> en un objeto de integridad mayor que la suya, aunque su DACL se lo permita. Las pestañas de un navegador corren con integridad baja: aunque el usuario sea el dueño de sus documentos, esos procesos no pueden escribir en ellos.</p><p>El <b>control de cuentas de usuario</b> (<i>UAC</i>, <i>User Account Control</i>) usa el mismo mecanismo: un administrador que inicia sesión recibe <b>dos tokens</b>, uno completo y uno recortado de integridad media. Todo corre con el recortado, y solo cuando se acepta el aviso de «ejecutar como administrador» se usa el completo. Es menor privilegio aplicado por defecto: un programa que se cuela no tiene automáticamente el poder del administrador.</p></div></section>
+<section><h2>Defensas de memoria: ASLR, DEP o NX, canarios de pila (cómo se explotan está en Seguridad informática)</h2><div class="prose"><p>Muchos ataques aprovechan un error de memoria: un programa escrito en C copia más bytes de los que caben en un arreglo de la pila y sobrescribe la dirección de retorno que vimos en <a href="https://aaramirez.github.io/arquitectura-del-computador/07-funciones-y-pila.html" target="_blank" rel="noopener">Funciones, la pila y el montículo</a>. El atacante quiere que <code>ret</code> salte a código suyo. Cómo se construye el ataque es tema de <a href="https://aaramirez.github.io/seguridad-informatica/temario.html" target="_blank" rel="noopener">Seguridad informática</a>. El sistema operativo y el compilador ponen tres obstáculos:</p><ul><li><b>DEP o NX</b> (<i>data execution prevention</i>, <i>no-execute</i>): una página puede ser escribible o ejecutable, pero <b>no ambas a la vez</b> (se le llama <i>W^X</i>, «escribir o ejecutar»). El procesador tiene un bit de «no ejecutar» en cada entrada de la tabla de páginas (el NX de AMD, de 2003, y el XD (<i>execute disable</i>) de Intel). Si el atacante inyecta código en la pila y salta a él, el procesador hace una trampa.</li><li><b>Canarios de pila</b> (<i>stack canaries</i>): el compilador coloca un valor aleatorio entre las variables locales y la dirección de retorno, y lo comprueba antes de volver. Si un desbordamiento lo pisó, el programa se aborta en lugar de saltar. La idea es de StackGuard (1998) y se activa en GCC (el compilador de GNU) con <code>-fstack-protector</code>.</li><li><b>ASLR</b> (<i>address space layout randomization</i>): al cargar el programa, el núcleo coloca la pila, el montículo y las bibliotecas en direcciones <b>al azar</b>, distintas en cada ejecución, para que el atacante no sepa a dónde saltar. Linux la incluye desde 2005, Windows desde Vista (2007) y macOS desde 2007. Si además el propio ejecutable se compila como <b>PIE</b> (<i>position-independent executable</i>), también su código se mueve.</li></ul></div><figure class="fig fig-comparacion" id="14-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 460" style="min-width:740px" role="img" aria-label="ASLR en el espacio de 16 bits del sistema de juguete, con 2 bits de entropía. Tres ejecuciones del mismo programa. Sin ASLR, la pila está siempre en la página 0xF y el buffer vulnerable en 0xFE00. Con ASLR, la pila baja entre 0 y 3 páginas y el buffer queda en 0xFE00, 0xEE00, 0xDE00 o 0xCE00. Un exploit con la dirección fija 0xFE00 solo acierta cuando el desplazamiento es 0, una de cuatro veces." xmlns="http://www.w3.org/2000/svg">
+
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ASLR: EL MISMO PROGRAMA, LA PILA EN OTRO SITIO CADA VEZ</text>
+<text x="20" y="52" class="t t-xs t-m" text-anchor="start">Memoria virtual de 16 bits, 16 páginas de 4 KiB</text>
+<text x="120" y="76" class="t t-s t-b" text-anchor="middle">Sin ASLR (siempre)</text>
+<rect x="60" y="86" width="120" height="13" rx="2" class="c-red"/>
+<text x="54" y="96" class="t t-xs t-m t-mono" text-anchor="end">0</text>
+<text x="120" y="96" class="t t-xs" text-anchor="middle">texto</text>
+<rect x="60" y="100" width="120" height="13" rx="2" class="c-enl"/>
+<text x="54" y="110" class="t t-xs t-m t-mono" text-anchor="end">1</text>
+<text x="120" y="110" class="t t-xs" text-anchor="middle">datos</text>
+<rect x="60" y="114" width="120" height="13" rx="2" class="c-tra"/>
+<text x="54" y="124" class="t t-xs t-m t-mono" text-anchor="end">2</text>
+<text x="120" y="124" class="t t-xs" text-anchor="middle">montículo</text>
+<rect x="60" y="128" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="138" class="t t-xs t-m t-mono" text-anchor="end">3</text>
+<rect x="60" y="142" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="152" class="t t-xs t-m t-mono" text-anchor="end">4</text>
+<rect x="60" y="156" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="166" class="t t-xs t-m t-mono" text-anchor="end">5</text>
+<rect x="60" y="170" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="180" class="t t-xs t-m t-mono" text-anchor="end">6</text>
+<rect x="60" y="184" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="194" class="t t-xs t-m t-mono" text-anchor="end">7</text>
+<rect x="60" y="198" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="208" class="t t-xs t-m t-mono" text-anchor="end">8</text>
+<rect x="60" y="212" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="222" class="t t-xs t-m t-mono" text-anchor="end">9</text>
+<rect x="60" y="226" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="236" class="t t-xs t-m t-mono" text-anchor="end">A</text>
+<rect x="60" y="240" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="250" class="t t-xs t-m t-mono" text-anchor="end">B</text>
+<rect x="60" y="254" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="264" class="t t-xs t-m t-mono" text-anchor="end">C</text>
+<rect x="60" y="268" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="278" class="t t-xs t-m t-mono" text-anchor="end">D</text>
+<rect x="60" y="282" width="120" height="13" rx="2" class="caja"/>
+<text x="54" y="292" class="t t-xs t-m t-mono" text-anchor="end">E</text>
+<rect x="60" y="296" width="120" height="13" rx="2" class="c-apl"/>
+<text x="54" y="306" class="t t-xs t-m t-mono" text-anchor="end">F</text>
+<text x="120" y="306" class="t t-xs" text-anchor="middle">pila</text>
+<text x="120" y="322" class="t t-s t-b t-mono" text-anchor="middle">buffer en 0xFE00</text>
+<text x="120" y="340" class="t t-xs k-enl t-b" text-anchor="middle">exploit a 0xFE00: acierta</text>
+<text x="340" y="76" class="t t-s t-b" text-anchor="middle">Con ASLR, ejecución 1</text>
+<rect x="280" y="86" width="120" height="13" rx="2" class="c-red"/>
+<text x="274" y="96" class="t t-xs t-m t-mono" text-anchor="end">0</text>
+<text x="340" y="96" class="t t-xs" text-anchor="middle">texto</text>
+<rect x="280" y="100" width="120" height="13" rx="2" class="c-enl"/>
+<text x="274" y="110" class="t t-xs t-m t-mono" text-anchor="end">1</text>
+<text x="340" y="110" class="t t-xs" text-anchor="middle">datos</text>
+<rect x="280" y="114" width="120" height="13" rx="2" class="c-tra"/>
+<text x="274" y="124" class="t t-xs t-m t-mono" text-anchor="end">2</text>
+<text x="340" y="124" class="t t-xs" text-anchor="middle">montículo</text>
+<rect x="280" y="128" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="138" class="t t-xs t-m t-mono" text-anchor="end">3</text>
+<rect x="280" y="142" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="152" class="t t-xs t-m t-mono" text-anchor="end">4</text>
+<rect x="280" y="156" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="166" class="t t-xs t-m t-mono" text-anchor="end">5</text>
+<rect x="280" y="170" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="180" class="t t-xs t-m t-mono" text-anchor="end">6</text>
+<rect x="280" y="184" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="194" class="t t-xs t-m t-mono" text-anchor="end">7</text>
+<rect x="280" y="198" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="208" class="t t-xs t-m t-mono" text-anchor="end">8</text>
+<rect x="280" y="212" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="222" class="t t-xs t-m t-mono" text-anchor="end">9</text>
+<rect x="280" y="226" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="236" class="t t-xs t-m t-mono" text-anchor="end">A</text>
+<rect x="280" y="240" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="250" class="t t-xs t-m t-mono" text-anchor="end">B</text>
+<rect x="280" y="254" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="264" class="t t-xs t-m t-mono" text-anchor="end">C</text>
+<rect x="280" y="268" width="120" height="13" rx="2" class="c-apl"/>
+<text x="274" y="278" class="t t-xs t-m t-mono" text-anchor="end">D</text>
+<text x="340" y="278" class="t t-xs" text-anchor="middle">pila</text>
+<rect x="280" y="282" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="292" class="t t-xs t-m t-mono" text-anchor="end">E</text>
+<rect x="280" y="296" width="120" height="13" rx="2" class="caja"/>
+<text x="274" y="306" class="t t-xs t-m t-mono" text-anchor="end">F</text>
+<text x="340" y="322" class="t t-s t-b t-mono" text-anchor="middle">buffer en 0xDE00</text>
+<text x="340" y="340" class="t t-xs k-apl t-b" text-anchor="middle">exploit a 0xFE00: falla</text>
+<text x="560" y="76" class="t t-s t-b" text-anchor="middle">Con ASLR, ejecución 2</text>
+<rect x="500" y="86" width="120" height="13" rx="2" class="c-red"/>
+<text x="494" y="96" class="t t-xs t-m t-mono" text-anchor="end">0</text>
+<text x="560" y="96" class="t t-xs" text-anchor="middle">texto</text>
+<rect x="500" y="100" width="120" height="13" rx="2" class="c-enl"/>
+<text x="494" y="110" class="t t-xs t-m t-mono" text-anchor="end">1</text>
+<text x="560" y="110" class="t t-xs" text-anchor="middle">datos</text>
+<rect x="500" y="114" width="120" height="13" rx="2" class="c-tra"/>
+<text x="494" y="124" class="t t-xs t-m t-mono" text-anchor="end">2</text>
+<text x="560" y="124" class="t t-xs" text-anchor="middle">montículo</text>
+<rect x="500" y="128" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="138" class="t t-xs t-m t-mono" text-anchor="end">3</text>
+<rect x="500" y="142" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="152" class="t t-xs t-m t-mono" text-anchor="end">4</text>
+<rect x="500" y="156" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="166" class="t t-xs t-m t-mono" text-anchor="end">5</text>
+<rect x="500" y="170" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="180" class="t t-xs t-m t-mono" text-anchor="end">6</text>
+<rect x="500" y="184" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="194" class="t t-xs t-m t-mono" text-anchor="end">7</text>
+<rect x="500" y="198" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="208" class="t t-xs t-m t-mono" text-anchor="end">8</text>
+<rect x="500" y="212" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="222" class="t t-xs t-m t-mono" text-anchor="end">9</text>
+<rect x="500" y="226" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="236" class="t t-xs t-m t-mono" text-anchor="end">A</text>
+<rect x="500" y="240" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="250" class="t t-xs t-m t-mono" text-anchor="end">B</text>
+<rect x="500" y="254" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="264" class="t t-xs t-m t-mono" text-anchor="end">C</text>
+<rect x="500" y="268" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="278" class="t t-xs t-m t-mono" text-anchor="end">D</text>
+<rect x="500" y="282" width="120" height="13" rx="2" class="caja"/>
+<text x="494" y="292" class="t t-xs t-m t-mono" text-anchor="end">E</text>
+<rect x="500" y="296" width="120" height="13" rx="2" class="c-apl"/>
+<text x="494" y="306" class="t t-xs t-m t-mono" text-anchor="end">F</text>
+<text x="560" y="306" class="t t-xs" text-anchor="middle">pila</text>
+<text x="560" y="322" class="t t-s t-b t-mono" text-anchor="middle">buffer en 0xFE00</text>
+<text x="560" y="340" class="t t-xs k-enl t-b" text-anchor="middle">exploit a 0xFE00: acierta</text>
+<text x="780" y="76" class="t t-s t-b" text-anchor="middle">Con ASLR, ejecución 3</text>
+<rect x="720" y="86" width="120" height="13" rx="2" class="c-red"/>
+<text x="714" y="96" class="t t-xs t-m t-mono" text-anchor="end">0</text>
+<text x="780" y="96" class="t t-xs" text-anchor="middle">texto</text>
+<rect x="720" y="100" width="120" height="13" rx="2" class="c-enl"/>
+<text x="714" y="110" class="t t-xs t-m t-mono" text-anchor="end">1</text>
+<text x="780" y="110" class="t t-xs" text-anchor="middle">datos</text>
+<rect x="720" y="114" width="120" height="13" rx="2" class="c-tra"/>
+<text x="714" y="124" class="t t-xs t-m t-mono" text-anchor="end">2</text>
+<text x="780" y="124" class="t t-xs" text-anchor="middle">montículo</text>
+<rect x="720" y="128" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="138" class="t t-xs t-m t-mono" text-anchor="end">3</text>
+<rect x="720" y="142" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="152" class="t t-xs t-m t-mono" text-anchor="end">4</text>
+<rect x="720" y="156" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="166" class="t t-xs t-m t-mono" text-anchor="end">5</text>
+<rect x="720" y="170" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="180" class="t t-xs t-m t-mono" text-anchor="end">6</text>
+<rect x="720" y="184" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="194" class="t t-xs t-m t-mono" text-anchor="end">7</text>
+<rect x="720" y="198" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="208" class="t t-xs t-m t-mono" text-anchor="end">8</text>
+<rect x="720" y="212" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="222" class="t t-xs t-m t-mono" text-anchor="end">9</text>
+<rect x="720" y="226" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="236" class="t t-xs t-m t-mono" text-anchor="end">A</text>
+<rect x="720" y="240" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="250" class="t t-xs t-m t-mono" text-anchor="end">B</text>
+<rect x="720" y="254" width="120" height="13" rx="2" class="c-apl"/>
+<text x="714" y="264" class="t t-xs t-m t-mono" text-anchor="end">C</text>
+<text x="780" y="264" class="t t-xs" text-anchor="middle">pila</text>
+<rect x="720" y="268" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="278" class="t t-xs t-m t-mono" text-anchor="end">D</text>
+<rect x="720" y="282" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="292" class="t t-xs t-m t-mono" text-anchor="end">E</text>
+<rect x="720" y="296" width="120" height="13" rx="2" class="caja"/>
+<text x="714" y="306" class="t t-xs t-m t-mono" text-anchor="end">F</text>
+<text x="780" y="322" class="t t-s t-b t-mono" text-anchor="middle">buffer en 0xCE00</text>
+<text x="780" y="340" class="t t-xs k-apl t-b" text-anchor="middle">exploit a 0xFE00: falla</text>
+<rect x="20" y="366" width="860" height="78" rx="6" class="caja"/>
+<text x="34" y="386" class="t t-s" text-anchor="start">Sin ASLR el atacante conoce de antemano dónde está todo y puede saltar a una dirección fija.</text>
+<text x="34" y="404" class="t t-s" text-anchor="start">Con ASLR debe adivinar: con n bits de entropía acierta una de cada 2ⁿ veces y, si se equivoca, el programa casi siempre se cuelga.</text>
+<text x="34" y="422" class="t t-s" text-anchor="start">El espacio de 16 bits del juguete tiene pocas páginas, así que su ASLR es débil; en 64 bits hay muchísimo más espacio.</text>
+</svg></div><figcaption><b>ASLR en las 16 páginas del juguete.</b> Cuatro mapas del mismo programa: sin ASLR, la pila siempre está en la página 0xF; con ASLR de 2 bits, baja entre 0 y 3 páginas, y un <i>exploit</i> (el código que aprovecha un error para tomar el control del programa) con la dirección fija 0xFE00 solo acierta cuando el desplazamiento es 0, una vez de cuatro.</figcaption></figure><div class="prose"><p>La limitación fundamental: ASLR <b>no impide el error, solo hace más difícil explotarlo</b>, y depende de cuánta <b>entropía</b> haya (<i>entropy</i>: los bits de azar con que se elige la dirección; con 2 bits hay 4 posiciones posibles). En un espacio de 16 bits hay pocas páginas y se adivina enseguida; en x86-64 de Linux, las bibliotecas se mueven con unos 28 bits. Una <b>fuga de información</b> (<i>information leak</i>) que revele una sola dirección reduce la entropía a cero. Y lo que no se aleatoriza queda disponible: sin PIE, el código del programa siempre está en el mismo sitio. De eso trata el laboratorio.</p></div><div class="lab" id="14-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>ASLR en acción: corre el mismo programa varias veces en el simulador y mira cómo cambian las direcciones, y qué pasa con un salto fijo</h3></div><p class="hint">Ajusta los bits de entropía y corre el programa 16 veces: mira cuántas veces acierta un salto a la dirección fija 0xFE00 en la pila. Cambia al ataque que reusa una función del programa y activa PIE para que el código también se mueva. Activa la fuga de una dirección y mira cómo la defensa se cae.</p><style>
+[id="14-lab-2"] .so14b-fila{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+[id="14-lab-2"] .so14b-fila label{display:grid;gap:3px;font:500 .86rem var(--f-display)}
+[id="14-lab-2"] .so14b-chk{display:flex!important;grid-template-columns:none;gap:6px;align-items:center}
+[id="14-lab-2"] table.so14b-t{border-collapse:collapse;font:500 .82rem var(--f-mono);width:100%}
+[id="14-lab-2"] .so14b-t th,[id="14-lab-2"] .so14b-t td{border:1px solid var(--line);padding:4px 8px;text-align:center;white-space:nowrap}
+[id="14-lab-2"] .so14b-t th{font:700 .74rem var(--f-display);color:var(--muted);background:var(--paper)}
+[id="14-lab-2"] .so14b-t td.ok{background:var(--c-apl-s);color:var(--ink);font-weight:700}
+[id="14-lab-2"] .so14b-t td.no{background:var(--c-enl-s);color:var(--ink)}
+[id="14-lab-2"] .so14b-mapa{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px}
+[id="14-lab-2"] .so14b-mapa span{height:26px;border-radius:3px;border:1px solid var(--line);font:600 .62rem var(--f-mono);display:grid;place-items:center;color:var(--ink)}
+[id="14-lab-2"] .so14b-mapa .tx{background:var(--c-red-s);border-color:var(--c-red)}
+[id="14-lab-2"] .so14b-mapa .pi{background:var(--c-apl-s);border-color:var(--c-apl)}
+[id="14-lab-2"] .so14b-mapa .mo{background:var(--c-tra-s);border-color:var(--c-tra)}
+</style>
+<div class="so14b-fila">
+  <label>Ataque<select id="so14b-ata">
+    <option value="pila">Saltar al código inyectado en la pila (buffer en 0xFE00)</option>
+    <option value="cod">Reusar una función del programa (en 0x0040)</option>
+  </select></label>
+  <label class="so14b-chk"><input type="checkbox" id="so14b-pie"> Aleatorizar también el código (PIE)</label>
+  <label class="so14b-chk"><input type="checkbox" id="so14b-fuga"> El atacante conoce una dirección (fuga)</label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="so14b-bits">Bits de entropía de ASLR (páginas posibles: 2<sup>n</sup>)</label><output id="so14b-bits-o"></output><input type="range" id="so14b-bits" min="0" max="4" step="1" value="2"></div>
+</div>
+<div class="btns">
+  <button type="button" class="primary" id="so14b-corre">Correr el programa 16 veces</button>
+  <button type="button" id="so14b-reini">Limpiar</button>
+</div>
+<div class="so14b-mapa" id="so14b-mapa" aria-hidden="true"></div>
+<div style="max-height:260px;overflow:auto"><table class="so14b-t" id="so14b-t" aria-label="Resultado de cada ejecución"></table></div>
+<div class="readout texto" id="so14b-out" aria-live="polite"></div>
+<p class="hint">Espacio de 16 bits del sistema de juguete: 16 páginas de 4 KiB, con el texto desde la página 0, los datos en la 1, el montículo desde la 2 y la pila bajando desde la 0xF. Con ASLR, la pila baja entre 0 y 2<sup>n</sup> − 1 páginas y, con PIE, el código sube otras tantas. El exploit usa una dirección fija escrita de antemano y solo acierta si esa región no se movió. El mapa dibujado es el de la última ejecución.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Comprueba que ASLR está activo</h3></div><p>Vas a ejecutar dos veces un comando que imprime una dirección de memoria y a comparar. Son comandos de solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python -c "import ctypes; x=ctypes.c_int(0); print(hex(ctypes.addressof(x)))"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "import ctypes; x=ctypes.c_int(0); print(hex(ctypes.addressof(x)))"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>python3 -c "import ctypes; x=ctypes.c_int(0); print(hex(ctypes.addressof(x)))"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 -c "import ctypes; x=ctypes.c_int(0); print(hex(ctypes.addressof(x)))"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>cat /proc/self/maps | grep stack</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cat /proc/self/maps | grep stack</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cat /proc/sys/kernel/randomize_va_space</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre los dos comandos seguidos y compara las direcciones. En Linux, <code>[stack]</code> es la pila del proceso <code>cat</code>, que es nuevo cada vez.</span></li><li><span>En Linux, el último comando da 2 si ASLR completo está activo, 1 si solo mueve pila y bibliotecas, y 0 si está apagado.</span></li></ol><p><b>Qué observar:</b> que la dirección cambia en cada ejecución, sobre todo en los dígitos de en medio; los últimos pueden repetirse por la alineación (ASLR mueve por páginas, así que la posición dentro de la página puede coincidir entre ejecuciones, pero no es una regla). Si las dos direcciones son idénticas por completo, ASLR probablemente no está activo para ese proceso.</p></div></section>
+<section><h2><i>Sandboxing</i>: seccomp, AppArmor, SELinux y el aislamiento de las apps móviles</h2><div class="prose"><p>Si un programa va a tratar datos de desconocidos (un navegador abre páginas, un lector de PDF abre archivos), conviene suponer que alguna vez se equivocará y que alguien lo aprovechará. El <b>encierro</b> o <b><i>sandboxing</b></i> limita lo que puede hacer <b>aunque lo controle un atacante</b>. Es el principio de menor privilegio llevado al extremo: un programa que no puede abrir archivos ni crear procesos casi no sirve de puerta de entrada.</p><ul><li><b>seccomp</b> (<i>secure computing</i>) de Linux: el proceso instala un filtro (escrito en BPF, <i>Berkeley Packet Filter</i>, un lenguaje mínimo) que el núcleo ejecuta con cada llamada al sistema, y que decide: permitir, devolver error o matar al proceso. El primer modo, de 2005, solo permitía cuatro llamadas (<code>read</code>, <code>write</code>, <code>exit</code>, <code>sigreturn</code>); el modo con filtros BPF existe desde Linux 3.5 (2012) y es la base de los <i>sandbox</i> de Chrome y de Docker.</li><li><b>AppArmor</b> y <b>SELinux</b>: <b>módulos de seguridad</b> de Linux de <b>control de acceso obligatorio</b> (<i>MAC</i>, <i>mandatory access control</i>). A diferencia de los permisos de Unix (controlados por el dueño: <i>DAC</i>, <i>discretionary access control</i>, control de acceso discrecional), aquí una <b>política del sistema</b> que el propietario no puede cambiar define qué puede hacer cada programa. AppArmor lo expresa con rutas de archivo (el perfil de un programa lista lo que puede abrir); SELinux, con <b>etiquetas</b> que se ponen a cada archivo y proceso y reglas de qué etiqueta puede tocar cuál. Ubuntu usa AppArmor; Fedora, Red Hat y las versiones recientes de SUSE, SELinux; Android, SELinux.</li><li><b>Aislamiento de las apps móviles:</b> en Android, cada aplicación corre con su <b>propio uid</b> (el modelo multiusuario de Unix aplicado a aplicaciones), tiene su carpeta privada y necesita permisos explícitos para la cámara o los contactos, y SELinux refuerza todo. En iOS, cada app vive en un contenedor y recibe <b>derechos</b> (<i>entitlements</i>) firmados. Un navegador de escritorio hace algo parecido con <b>un proceso por pestaña</b> de integridad baja.</li></ul></div><figure class="fig fig-capas" id="14-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:740px" role="img" aria-label="Las puertas que cruza una llamada al sistema de un proceso confinado, de arriba abajo. Primero el filtro seccomp: permite, rechaza o mata según el número de la llamada. Luego la comprobación de capacidades de Linux, que verifica que el proceso tenga el poder necesario. Luego los permisos del archivo, propietario, grupo y otros. Por último un módulo de seguridad obligatorio, AppArmor o SELinux, que aplica una política que ni el propietario puede cambiar. Si una puerta dice que no, la llamada termina con error o el proceso muere." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a14f-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CUATRO PUERTAS PARA UNA LLAMADA AL SISTEMA</text>
+<rect x="300" y="44" width="300" height="40" rx="6" class="c-apl"/>
+<text x="450.0" y="61.0" class="t t-s t-b" text-anchor="middle">Proceso confinado</text>
+<text x="450.0" y="76.0" class="t t-xs t-m" text-anchor="middle">por ejemplo, un navegador o un contenedor</text>
+<line x1="450" y1="84" x2="450" y2="110" class="ln" marker-end="url(#a14f-muted)" style="stroke-width:1.4"/>
+<rect x="120" y="110" width="660" height="64" rx="6" class="c-tra"/>
+<text x="136" y="134" class="t t-b" text-anchor="start">1  seccomp</text>
+<text x="136" y="154" class="t t-s" text-anchor="start">¿Esta llamada está en mi lista permitida?</text>
+<text x="764" y="154" class="t t-xs t-m" text-anchor="end">no: se rechaza o se mata al proceso</text>
+<line x1="450" y1="174" x2="450" y2="190" class="ln" marker-end="url(#a14f-muted)" style="stroke-width:1.4"/>
+<rect x="120" y="190" width="660" height="64" rx="6" class="c-red"/>
+<text x="136" y="214" class="t t-b" text-anchor="start">2  Capacidades</text>
+<text x="136" y="234" class="t t-s" text-anchor="start">¿Tiene el poder (CAP_…) que la llamada exige?</text>
+<text x="764" y="234" class="t t-xs t-m" text-anchor="end">no: EPERM</text>
+<line x1="450" y1="254" x2="450" y2="270" class="ln" marker-end="url(#a14f-muted)" style="stroke-width:1.4"/>
+<rect x="120" y="270" width="660" height="64" rx="6" class="c-enl"/>
+<text x="136" y="294" class="t t-b" text-anchor="start">3  Permisos del objeto</text>
+<text x="136" y="314" class="t t-s" text-anchor="start">¿Su uid y gid le dan acceso a este archivo?</text>
+<text x="764" y="314" class="t t-xs t-m" text-anchor="end">no: EACCES</text>
+<line x1="450" y1="334" x2="450" y2="350" class="ln" marker-end="url(#a14f-muted)" style="stroke-width:1.4"/>
+<rect x="120" y="350" width="660" height="64" rx="6" class="c-fis"/>
+<text x="136" y="374" class="t t-b" text-anchor="start">4  MAC: AppArmor o SELinux</text>
+<text x="136" y="394" class="t t-s" text-anchor="start">¿La política del sistema lo permite, incluso al dueño?</text>
+<text x="764" y="394" class="t t-xs t-m" text-anchor="end">no: EACCES</text>
+<line x1="450" y1="414" x2="450" y2="430" class="ln" marker-end="url(#a14f-muted)" style="stroke-width:1.4"/>
+<rect x="300" y="436" width="300" height="34" rx="6" class="c-enl"/>
+<text x="450.0" y="457.0" class="t t-s t-b" text-anchor="middle">Se ejecuta la llamada</text>
+<text x="20" y="296" class="t t-xs t-b t-m" text-anchor="start">DAC</text>
+<text x="20" y="310" class="t t-xs t-m" text-anchor="start">discrecional</text>
+<text x="20" y="376" class="t t-xs t-b t-m" text-anchor="start">MAC</text>
+<text x="20" y="390" class="t t-xs t-m" text-anchor="start">obligatorio</text>
+</svg></div><figcaption><b>Cuatro puertas para una llamada al sistema.</b> Un proceso confinado pasa primero el filtro seccomp, luego la comprobación de capacidades, luego los permisos del archivo (DAC) y, por último, la política de AppArmor o SELinux (MAC). Basta con que una diga que no.</figcaption></figure><div class="prose"><p>Las puertas se <b>apilan</b>: un contenedor de Docker las usa todas (los <i>namespaces</i> y <i>cgroups</i> del capítulo 13 más un perfil seccomp por defecto que bloquea decenas de llamadas, capacidades recortadas y un perfil de AppArmor o SELinux). Ninguna basta sola, y por eso se llama <b>defensa en profundidad</b>.</p></div></section>
+<section><h2>Arranque seguro, TPM y la cadena de confianza</h2><div class="prose"><p>Todas las defensas anteriores suponen que el núcleo es el que debía ser. Pero un atacante con acceso al disco o al firmware podría cambiar el cargador o el núcleo antes de que corran, y entonces <b>ya no hay defensa que valga</b>: corre por debajo de todas. La respuesta es una <b>cadena de confianza</b> (<i>chain of trust</i>): cada etapa del arranque comprueba la firma digital de la siguiente antes de entregarle el control. La primera etapa, en la ROM (<i>read-only memory</i>) del procesador, no se puede modificar: es la <b>raíz de confianza</b>.</p><ul><li>En <b>UEFI Secure Boot</b> (<i>Unified Extensible Firmware Interface</i>, la interfaz del firmware moderno que sustituyó a la BIOS, <i>Basic Input/Output System</i>), el firmware guarda unas claves y listas: <i>PK</i> (<i>platform key</i>, la clave del dueño de la plataforma), <i>KEK</i> (<i>key exchange key</i>, las claves que pueden actualizar las listas), <i>db</i> (<i>signature database</i>, las firmas permitidas) y <i>dbx</i> (la lista de firmas revocadas), y solo ejecuta cargadores firmados por ellas. Los cargadores verifican entonces el núcleo y sus módulos, y ahí termina lo que cubre el arranque seguro estándar: el primer proceso, <code>init</code>, no se verifica, salvo que se añada <code>dm-verity</code> (comprobación de los bloques del disco) o IMA (<i>Integrity Measurement Architecture</i>, comprobación de archivos). Linux usa un pequeño cargador intermedio, <code>shim</code>, firmado por Microsoft, para poder arrancar en máquinas con las claves de fábrica.</li><li>Un <b>TPM</b> (<i>Trusted Platform Module</i>) es un chip que guarda claves y unos registros llamados <b>PCR</b> (<i>platform configuration registers</i>). En el <b>arranque medido</b> (<i>measured boot</i>), cada etapa calcula un resumen criptográfico (hash) de la siguiente y lo <b>extiende</b> al PCR antes de ejecutarla: un PCR no se puede escribir, solo combinar con un valor nuevo, así que acaba reflejando la secuencia entera. El arranque medido no detiene nada; deja un registro que un servidor remoto puede pedir (<b>atestación</b>): «demuestra qué arrancaste».</li></ul></div><figure class="fig fig-flujo" id="14-diagrama-7"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:740px" role="img" aria-label="Cadena de confianza del arranque seguro. Cinco etapas de izquierda a derecha: la ROM de arranque, que es la raíz de confianza y no se puede modificar; el firmware UEFI, cuya firma verifica la ROM; el cargador de arranque, cuya firma verifica el firmware con las claves guardadas; el núcleo, cuya firma verifica el cargador; y el primer proceso, init, que el arranque seguro estándar no verifica, salvo con dm-verity o IMA. Debajo, el TPM recibe una medida, un resumen criptográfico, de cada etapa y la guarda en sus registros PCR. Si una firma falla, el arranque se detiene o se marca el equipo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a14e-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ARRANQUE SEGURO: CADA ETAPA VERIFICA LA SIGUIENTE, HASTA EL NÚCLEO</text>
+<rect x="20" y="60" width="150" height="56" rx="6" class="c-fis"/>
+<text x="95.0" y="85.0" class="t t-s t-b" text-anchor="middle">ROM de arranque</text>
+<text x="95.0" y="100.0" class="t t-xs t-m" text-anchor="middle">no se puede escribir</text>
+<line x1="172" y1="88" x2="194" y2="88" class="ln" marker-end="url(#a14e-muted)" style="stroke-width:1.8"/>
+<text x="183" y="52" class="t t-xs t-m" text-anchor="middle">verifica</text>
+<rect x="196" y="60" width="150" height="56" rx="6" class="c-red"/>
+<text x="271.0" y="85.0" class="t t-s t-b" text-anchor="middle">Firmware UEFI</text>
+<text x="271.0" y="100.0" class="t t-xs t-m" text-anchor="middle">claves PK, KEK, db</text>
+<line x1="348" y1="88" x2="370" y2="88" class="ln" marker-end="url(#a14e-muted)" style="stroke-width:1.8"/>
+<text x="359" y="52" class="t t-xs t-m" text-anchor="middle">verifica</text>
+<rect x="372" y="60" width="150" height="56" rx="6" class="c-tra"/>
+<text x="447.0" y="85.0" class="t t-s t-b" text-anchor="middle">Cargador</text>
+<text x="447.0" y="100.0" class="t t-xs t-m" text-anchor="middle">shim, GRUB, Boot Manager</text>
+<line x1="524" y1="88" x2="546" y2="88" class="ln" marker-end="url(#a14e-muted)" style="stroke-width:1.8"/>
+<text x="535" y="52" class="t t-xs t-m" text-anchor="middle">verifica</text>
+<rect x="548" y="60" width="150" height="56" rx="6" class="c-enl"/>
+<text x="623.0" y="85.0" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="623.0" y="100.0" class="t t-xs t-m" text-anchor="middle">y sus módulos firmados</text>
+<line x1="700" y1="88" x2="722" y2="88" class="ln" style="stroke-width:1.8;stroke-dasharray:3 3"/>
+<text x="711" y="132" class="t t-xs t-b t-m" text-anchor="middle">sin verificar</text>
+<rect x="724" y="60" width="150" height="56" rx="6" class="c-apl"/>
+<text x="799.0" y="85.0" class="t t-s t-b" text-anchor="middle">init</text>
+<text x="799.0" y="100.0" class="t t-xs t-m" text-anchor="middle">primer proceso, PID 1</text>
+<text x="450" y="150" class="t t-xs t-m" text-anchor="middle">las flechas «verifica» comprueban la firma de la etapa siguiente contra una clave en la que ya se confía</text>
+<text x="450" y="166" class="t t-xs t-m" text-anchor="middle">del núcleo a init no hay flecha: sin verificar (salvo dm-verity o IMA)</text>
+<rect x="20" y="176" width="860" height="110" rx="6" class="caja"/>
+<text x="34" y="196" class="t t-s t-b" text-anchor="start">TPM (módulo de plataforma de confianza): el arranque medido</text>
+<rect x="40" y="214" width="110" height="28" rx="4" class="c-fis"/>
+<text x="95" y="233" class="t t-xs t-mono" text-anchor="middle">PCR ← hash 1</text>
+<rect x="216" y="214" width="110" height="28" rx="4" class="c-fis"/>
+<text x="271" y="233" class="t t-xs t-mono" text-anchor="middle">PCR ← hash 2</text>
+<rect x="392" y="214" width="110" height="28" rx="4" class="c-fis"/>
+<text x="447" y="233" class="t t-xs t-mono" text-anchor="middle">PCR ← hash 3</text>
+<rect x="568" y="214" width="110" height="28" rx="4" class="c-fis"/>
+<text x="623" y="233" class="t t-xs t-mono" text-anchor="middle">PCR ← hash 4</text>
+<rect x="744" y="214" width="110" height="28" rx="4" class="c-fis"/>
+<text x="799" y="233" class="t t-xs t-mono" text-anchor="middle">PCR ← hash 5</text>
+<text x="34" y="270" class="t t-xs" text-anchor="start">Cada etapa deja el resumen (hash) de la siguiente en un registro del TPM antes de ejecutarla: no se puede borrar, solo extender.</text>
+<rect x="20" y="304" width="860" height="142" rx="6" class="caja"/>
+<text x="34" y="324" class="t t-s t-b" text-anchor="start">Dos cosas distintas:</text>
+<text x="34" y="346" class="t t-s" text-anchor="start">Arranque seguro (Secure Boot): detiene el arranque si una firma no es válida. Impide cargar un cargador o un núcleo cambiados.</text>
+<text x="34" y="366" class="t t-s" text-anchor="start">Arranque medido (measured boot): no detiene nada, pero deja un registro que un servidor remoto puede pedir y verificar (atestación).</text>
+<text x="34" y="392" class="t t-s" text-anchor="start">Los dos juntos forman la cadena de confianza: la raíz es el hardware, y de ahí hacia arriba cada eslabón fue verificado.</text>
+<text x="34" y="418" class="t t-xs t-m" text-anchor="start">Un eslabón comprometido (un cargador con una falla) rompe la cadena para todo lo que viene después.</text>
+</svg></div><figcaption><b>Arranque seguro.</b> Cinco etapas: la ROM de arranque, el firmware UEFI (el firmware moderno, sucesor de la BIOS), el cargador, el núcleo y el primer proceso. Cada una verifica la firma de la siguiente hasta el núcleo; de ahí al primer proceso, la flecha punteada indica que no hay verificación con el arranque seguro estándar (salvo <code>dm-verity</code> o IMA). Debajo, el TPM recibe el resumen de cada etapa en sus registros PCR, lo que permite luego a un tercero comprobar qué arrancó.</figcaption></figure><div class="prose"><p>Hay equivalentes por todos lados: <b>Verified Boot</b> en Android, la cadena de arranque de iOS y macOS con su chip de seguridad, y los requisitos de TPM 2.0 y arranque seguro de Windows 11. La cadena es solo tan fuerte como su eslabón más débil: una falla en un cargador firmado, o una clave revocada que no se actualizó, abre toda la cadena. Cómo atacar y defender esa cadena en profundidad está en <a href="https://aaramirez.github.io/seguridad-informatica/temario.html" target="_blank" rel="noopener">Seguridad informática</a>.</p></div></section>
+<section><h2>Núcleos verificados: seL4 y lo que significa demostrar un sistema operativo</h2><div class="prose"><p>Los errores de un núcleo son una vulnerabilidad para todo lo que corre encima, y los núcleos tienen millones de líneas. ¿Se puede <b>demostrar</b> que un núcleo no tiene errores? En 2009 un grupo de Australia terminó la primera demostración formal de <b>corrección funcional</b> de un núcleo de propósito general: <b>seL4</b>, un micronúcleo de la familia L4 de menos de diez mil líneas de C. Con un asistente de pruebas (Isabelle/HOL) demostraron que la implementación en C se comporta <b>exactamente como su especificación matemática</b>: sin desbordamientos, sin punteros nulos, sin salidas de memoria. Después se demostraron propiedades de seguridad: que la <b>integridad</b> y la <b>confidencialidad</b> que la especificación promete no se pueden violar por errores del núcleo.</p><p>Importa qué significa «demostrado». Es una prueba de que el código cumple una especificación <b>bajo unas hipótesis</b>: que el compilador traduce bien (hay pruebas también de eso, y verificaciones del binario), que el hardware cumple su modelo, que el código de arranque es correcto y que la especificación pide lo que uno quería. No dice que <b>todo el sistema</b> es seguro: dice que el núcleo, que es lo más pequeño y crítico, no es la causa. Por eso seL4 se usa donde un fallo es muy grave: drones, vehículos, equipos médicos y de defensa. Es el ejemplo extremo de «economía de mecanismo»: se hizo el núcleo tan pequeño que se pudo demostrar.</p><p>Con él se cierra el recorrido del curso. El mismo hilo une todos los capítulos: un hardware con modos de privilegio, un núcleo que reparte y protege, y capas de política encima.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar de la región tenía un servidor de configuración de equipos cuyo servicio corría como administrador del sistema por comodidad: «así nunca falla por permisos». Cuando una falla del servicio dejó que un tercero ejecutara comandos, los ejecutó con ese mismo poder y llegó a tocar archivos de otras aplicaciones. Tras el incidente, el servicio pasó a correr con un usuario propio sin privilegios, con permisos solo sobre su carpeta de datos y con permiso de escuchar en su puerto mediante una sola capacidad. Una falla igual después afectó a ese usuario y a nadie más. La lección es la del principio más antiguo: <b>un programa debe tener el poder que necesita y ni uno más</b>, porque tarde o temprano alguien lo usará por él.</p></div><div class="ml"><b>En la práctica</b><p><b>Mira con qué usuario corre cada servicio.</b> Una auditoría básica de seguridad empieza por una lista corta: ¿qué procesos corren como <code>root</code> o como administrador y por qué? En Linux, <code>ps -eo user,comm</code> o <code>systemctl show -p User &lt;servicio&gt;</code>; en Windows, el Administrador de tareas con la columna «Nombre de usuario» o <code>Get-CimInstance Win32_Service | Select Name, StartName</code>. Todo servicio de red que corra con el poder máximo es un candidato a ser reducido: es la corrección más barata y la que más riesgo quita.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>El núcleo da a cada programa <b>solo los permisos que necesita</b> y pone <b>barreras en capas</b> para cuando algo falla. La protección es el mecanismo (la matriz de acceso, guardada como <b>ACL</b> o como <b>capacidades</b>) y la política es quién recibe qué: en Unix, nueve bits y un uid; en Windows, SID, tokens y niveles de integridad. Los errores de memoria se encarecen con <b>DEP</b>, <b>canarios</b> y <b>ASLR</b>, que solo ayudan si hay entropía y si todo se mueve. Los programas dudosos se <b>encierran</b> con seccomp, AppArmor o SELinux. Y todo descansa en la <b>cadena de confianza</b> del arranque y en un núcleo que, idealmente, sea tan pequeño que se pueda demostrar correcto, como seL4.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuál es la diferencia entre una ACL y una lista de capacidades?</summary><p>Son la misma matriz de acceso guardada de dos maneras: la ACL por columnas (cada objeto lleva la lista de quién puede usarlo) y las capacidades por filas (cada sujeto lleva las referencias a lo que puede usar). Un descriptor de archivo de Unix es una capacidad.</p></details><details><summary>Un archivo tiene modo 0640 y propietario <code>usuario</code>, grupo <code>staff</code>. ¿Qué puede hacer <code>usuario</code>, un miembro de <code>staff</code> y un tercero?</summary><p><code>usuario</code> puede leer y escribir (6); un miembro de <code>staff</code> solo leer (4); un tercero, nada (0), y su <code>open</code> devuelve −13 (<code>EACCES</code>).</p></details><details><summary>¿Por qué <code>passwd</code> necesita el bit <code>setuid</code>?</summary><p>Porque cualquier usuario debe poder cambiar su contraseña, pero el archivo donde se guardan solo puede escribirlo <code>root</code>. Con <code>setuid</code>, <code>passwd</code> corre con el uid efectivo de su propietario, <code>root</code>, solo mientras dura el programa.</p></details><details><summary>Un exploit salta a la dirección fija 0xFE00 de la pila. ¿Qué probabilidad tiene de acertar con 2 bits de entropía de ASLR?</summary><p>Una de cuatro (25 %), porque la pila puede estar en cuatro posiciones y el exploit solo funciona si no se movió. Con una fuga de dirección, cien por ciento.</p></details><details><summary>¿Qué diferencia hay entre el arranque seguro y el arranque medido?</summary><p>El seguro detiene el arranque si una firma no es válida; el medido no detiene nada, pero deja en el TPM un resumen de cada etapa para que alguien pueda verificar después qué arrancó.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la ejecución confidencial (<i>confidential computing</i>) con enclaves como Intel SGX o AMD SEV y qué protege?<small>Pista: busca «confidential computing enclave SGX SEV».</small></li><li>¿Cómo funcionan los <i>Control-flow Enforcement Technology</i> (CET) y las pilas sombra contra los ataques ROP?<small>Pista: busca «Intel CET shadow stack ROP».</small></li><li>¿Qué es el modelo de capacidades de CHERI y qué problema de memoria resuelve en hardware?<small>Pista: busca «CHERI capability hardware memory safety».</small></li><li>¿Qué es Landlock en Linux y en qué se parece a seccomp?<small>Pista: busca «Landlock LSM Linux unprivileged sandboxing».</small></li><li>¿Cómo se revoca una clave comprometida del arranque seguro de UEFI (la lista dbx) y qué dificultades tuvo?<small>Pista: busca «UEFI dbx revocation Secure Boot».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.cs.virginia.edu/~evans/cs551/saltzer/" target="_blank" rel="noopener">The Protection of Information in Computer Systems (Saltzer y Schroeder, 1975) <small>los principios de diseño de la protección, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man7/credentials.7.html" target="_blank" rel="noopener">credentials(7), manual de Linux <small>uid, gid, uid efectivo y la comprobación de permisos, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/windows/win32/secauthz/access-tokens" target="_blank" rel="noopener">Access tokens, Microsoft Learn <small>el token, los SID y los privilegios de Windows, en inglés</small></a><a class="vid" href="https://sel4.systems/" target="_blank" rel="noopener">seL4, la fundación <small>el núcleo verificado, sus pruebas y sus usos, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="14-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const U=['root','usuario','invitado'],A=['/bin/lista','/datos.txt','/secreto'],L=['r','w','x'];
+const M=[[7,6,6],[5,6,0],[5,0,0]];     // M[usuario][archivo]
+function iniciar(){const m=[[7,6,6],[5,6,0],[5,0,0]];for(let u=0;u<3;u++)for(let a=0;a<3;a++)M[u][a]=m[u][a];}
+function vaciar(){for(let u=0;u<3;u++)for(let a=0;a<3;a++)M[u][a]=0;}
+function txt(v){return (v&4?'r':'-')+(v&2?'w':'-')+(v&1?'x':'-');}
+function tabla(){
+  let h='<tr><th class="f">usuario \\ archivo</th>'+A.map(a=>'<th>'+a+'</th>').join('')+'</tr>';
+  for(let u=0;u<3;u++){
+    h+='<tr><th class="f">'+U[u]+'</th>';
+    for(let a=0;a<3;a++){
+      h+='<td><span class="so14a-bit">';
+      for(let b=0;b<3;b++){const bit=4>>b;h+='<button type="button" class="'+L[b]+'" data-u="'+u+'" data-a="'+a+'" data-b="'+bit+'" aria-pressed="'+((M[u][a]&bit)?'true':'false')+'" aria-label="'+U[u]+' '+['leer','escribir','ejecutar'][b]+' '+A[a]+'">'+L[b]+'</button>';}
+      h+='</span></td>';
+    }
+    h+='</tr>';
+  }
+  $('#so14a-t').innerHTML=h;
+  $('#so14a-t').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{M[+b.dataset.u][+b.dataset.a]^=+b.dataset.b;dibujar();}));
+}
+function dibujar(){
+  tabla();
+  $('#so14a-acl').innerHTML=A.map((a,i)=>{const f=U.map((u,j)=>M[j][i]?'<div>'+u+': '+txt(M[j][i])+'</div>':'').join('');return '<div class="so14a-card"><h4>'+a+'</h4>'+(f||'<div class="nada">(nadie)</div>')+'</div>';}).join('');
+  $('#so14a-cap').innerHTML=U.map((u,j)=>{const f=A.map((a,i)=>M[j][i]?'<div>'+a+': '+txt(M[j][i])+'</div>':'').join('');return '<div class="so14a-card"><h4>'+u+'</h4>'+(f||'<div class="nada">(ninguna)</div>')+'</div>';}).join('');
+  leer();
+}
+function leer(){
+  const u=+$('#so14a-u').value,a=+$('#so14a-f').value,b=+$('#so14a-a').value,bit=4>>b;
+  const ok=!!(M[u][a]&bit);
+  let m='<b>'+U[u]+'</b> '+(ok?'puede':'no puede')+' '+['leer','escribir','ejecutar'][b]+' <b>'+A[a]+'</b>: se busca '+(ok?'su celda y el bit está encendido.':'su celda y el bit está apagado (EACCES).');
+  const total=M.reduce((s,f)=>s+f.reduce((t,v)=>t+((v&4?1:0)+(v&2?1:0)+(v&1?1:0)),0),0);
+  m+=' La matriz concede '+total+' de 27 permisos.';
+  if(M[2][0]&2||M[1][0]&2)m+=' <b>Peligro:</b> alguien sin privilegios puede escribir en <code>/bin/lista</code>, el programa que todos los usuarios ejecutan: viola el principio de menor privilegio.';
+  else if(M[2][2]&4)m+=' <b>Atención:</b> el invitado puede leer <code>/secreto</code>.';
+  $('#so14a-out').innerHTML='<span>'+m+'</span>';
+}
+$('#so14a-u').innerHTML=U.map((u,i)=>'<option value="'+i+'"'+(i===2?' selected':'')+'>'+u+'</option>').join('');
+$('#so14a-f').innerHTML=A.map((a,i)=>'<option value="'+i+'"'+(i===2?' selected':'')+'>'+a+'</option>').join('');
+['#so14a-u','#so14a-a','#so14a-f'].forEach(id=>$(id).addEventListener('input',leer));
+$('#so14a-ini').addEventListener('click',()=>{iniciar();dibujar();});
+$('#so14a-vac').addEventListener('click',()=>{vaciar();dibujar();});
+iniciar();dibujar();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="14-lab-2"]');
+const $=s=>raiz.querySelector(s);
+let filas=[],ult=null;
+function cfg(){return{n:+$('#so14b-bits').value,pie:$('#so14b-pie').checked,fuga:$('#so14b-fuga').checked,ata:$('#so14b-ata').value};}
+function una(c){
+  const k=1<<c.n,sp=Math.floor(Math.random()*k),st=c.pie?Math.floor(Math.random()*k):0;
+  const dir=c.ata==='pila'?0xFE00-sp*0x1000:0x0040+st*0x1000;
+  const objetivo=c.ata==='pila'?0xFE00:0x0040;
+  const ok=c.fuga||(dir===objetivo);
+  return{sp:sp,st:st,dir:dir,ok:ok};
+}
+function h4(v){return '0x'+('0000'+v.toString(16).toUpperCase()).slice(-4);}
+function mapa(r){
+  let h='';
+  for(let p=0;p<16;p++){
+    let c='',t=p.toString(16).toUpperCase();
+    if(r){
+      if(p===r.st){c='tx';t='T';}
+      else if(p===1+r.st){c='mo';t='D';}
+      else if(p===15-r.sp){c='pi';t='P';}
+    }
+    h+='<span class="'+c+'">'+t+'</span>';
+  }
+  $('#so14b-mapa').innerHTML=h;
+}
+function dibujar(){
+  const c=cfg();
+  $('#so14b-bits-o').textContent=c.n+(c.n===1?' bit':' bits')+' → '+(1<<c.n)+(c.n===0?' posición (sin ASLR)':' posiciones');
+  let h='<tr><th>Ejecución</th><th>Base de la pila</th><th>Base del código</th><th>Destino del salto</th><th>Resultado</th></tr>';
+  filas.forEach((r,i)=>{h+='<tr><td>'+(i+1)+'</td><td>'+h4(0xF000-r.sp*0x1000)+'</td><td>'+h4(r.st*0x1000)+'</td><td>'+h4(r.dir)+'</td><td class="'+(r.ok?'ok':'no')+'">'+(r.ok?'el ataque acierta':'falla')+'</td></tr>';});
+  $('#so14b-t').innerHTML=filas.length?h:'';
+  mapa(ult);
+  leer();
+}
+function leer(){
+  const c=cfg();
+  const mov=c.ata==='pila'||c.pie;
+  const p=c.fuga?1:(mov?1/(1<<c.n):1);
+  const aciertos=filas.filter(r=>r.ok).length;
+  let m='Probabilidad de que el ataque acierte: <b>'+(p>=1?'100 %':(p*100).toLocaleString('es',{maximumFractionDigits:2})+' %')+'</b>';
+  if(filas.length)m+='. En '+filas.length+' ejecuciones acertó '+aciertos+' veces';
+  m+='. ';
+  if(c.fuga)m+='Con una dirección filtrada, el atacante calcula el resto y el ASLR no sirve de nada: por eso las fugas de información son tan valiosas.';
+  else if(c.n===0)m+='Sin entropía no hay aleatoriedad: todo está siempre en el mismo lugar.';
+  else if(c.ata==='cod'&&!c.pie)m+='El código no se mueve (sin PIE), así que reusar una función del programa sigue funcionando aunque la pila cambie: ASLR solo protege lo que aleatoriza.';
+  else m+='Con '+c.n+' bits el atacante adivina una vez de cada '+(1<<c.n)+', y cuando se equivoca el programa casi siempre se cae. En 64 bits hay muchísimo más espacio que en estas 16 páginas.';
+  $('#so14b-out').innerHTML='<span>'+m+'</span>';
+}
+$('#so14b-corre').addEventListener('click',()=>{const c=cfg();filas=[];for(let i=0;i<16;i++)filas.push(una(c));ult=filas[filas.length-1];dibujar();});
+$('#so14b-reini').addEventListener('click',()=>{filas=[];ult=null;dibujar();});
+['#so14b-bits','#so14b-pie','#so14b-fuga','#so14b-ata'].forEach(id=>$(id).addEventListener('input',()=>{filas=[];ult=null;dibujar();}));
+dibujar();
+})();
+</script>
+</body>
+</html>

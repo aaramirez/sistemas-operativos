@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Llamadas al sistema · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="llamadas-al-sistema">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 02 DE 14</span><h1>Llamadas al sistema: cruzar la frontera</h1><p class="lede">Un programa de una sola línea, `print("hola")`, termina pidiéndole algo al núcleo: el programa no puede tocar la pantalla, solo puede pedirla. Este capítulo sigue ese pedido de punta a punta: los dos modos del procesador, las tres puertas por las que se entra al núcleo, la instrucción `ecall` y su regreso, el trabajo que hace la biblioteca estándar en el medio, y el precio de cada cruce. Al final, el sistema de juguete gana su tabla de llamadas.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Dos modos del procesador y por qué uno no puede saltar al otro (el hardware está en Arquitectura del computador)</h2><div class="prose"><p>En el <a href="01-que-hace-un-sistema-operativo.html">capítulo anterior</a> el sistema operativo era un árbitro, y un árbitro solo sirve si los jugadores no pueden quitarle el silbato. El hardware se lo asegura con dos <b>modos de privilegio</b> (<i>privilege modes</i>). Cómo los hace cumplir el procesador (registros de control, protección de memoria y traducción de direcciones) está en el capítulo <a href="https://aaramirez.github.io/arquitectura-del-computador/13-interrupciones-y-privilegios.html" target="_blank" rel="noopener">Entrada y salida, interrupciones y privilegios</a> de Arquitectura del computador; aquí solo importa lo que el sistema operativo hace con ellos.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un banco. Los clientes esperan del lado público del mostrador y pueden pedir cosas: un retiro, un saldo, un cambio de billetes. Detrás del mostrador está la bóveda, y solo entra el personal. El cliente no puede saltar el mostrador, pero tampoco necesita hacerlo: llena una boleta, la entrega por la ventanilla y espera a que alguien con llave haga el trabajo y le devuelva el resultado. La ventanilla es la única puerta y siempre abre hacia el mismo lado: la boleta va hacia adentro, el resultado vuelve hacia afuera. Una llamada al sistema es esa boleta.</p></div><div class="prose"><p>En el computador del curso, cada nivel tiene su papel:</p><ul><li>El <b>modo usuario</b> o modo U (<i>user mode</i>) es el de todos los programas, incluida la consola y <code>lista</code>. Puede usar los registros, ejecutar sumas y saltos y tocar la memoria que le asignaron. Si intenta algo más (escribir un registro de control, leer un registro de dispositivo, saltar al código del núcleo), el hardware no lo ejecuta y toma una excepción.</li><li>El <b>modo supervisor</b> o modo S (<i>supervisor mode</i>) es el del núcleo. Puede tocar los dispositivos y toda la memoria, y tiene sus propios registros de control, los <b>CSR</b> (<i>Control and Status Registers</i>, registros de control y estado): <code>stvec</code> (adónde salta una trampa), <code>sepc</code> (dónde estaba el programa), <code>scause</code> (por qué entró), <code>stval</code> (un dato extra, como la dirección que falló) y <code>sstatus</code> (el estado del procesador, con el modo anterior).</li><li>El <b>modo máquina</b> o modo M (<i>machine mode</i>) es el del <i>firmware</i>, que arrancó el equipo. En el sistema de juguete configura las trampas una sola vez y delega al modo S las excepciones del modo U con <code>medeleg</code> (<i>machine exception delegation</i>, delegación de excepciones) y las interrupciones del reloj y del teclado con <code>mideleg</code> (<i>machine interrupt delegation</i>, delegación de interrupciones). Así el núcleo las atiende por su cuenta, con <code>stvec</code> para entrar y <code>sret</code> para volver, sin pasar por el firmware.</li></ul><p>Los modos no son un invento de este curso: x86-64 tiene los <b>anillos</b> (<i>rings</i>) 0 y 3, y ARM (<i>Advanced RISC Machines</i>) tiene los <b>niveles de excepción</b> (<i>exception levels</i>) 0 y 1. Lo que importa es la regla: un programa <b>no puede subir de modo por su cuenta</b>. No existe una instrucción «ponme en modo S». La única manera de subir es provocar una trampa, que salta a una dirección que el núcleo eligió de antemano; y la única manera de bajar es una instrucción de regreso, que el modo U no puede usar.</p></div><figure class="fig fig-capas" id="02-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 430" style="min-width:700px" role="img" aria-label="Los dos modos del procesador. Arriba el modo supervisor, S, donde corre el núcleo con la tabla de llamadas, el planificador y los controladores. Abajo el modo usuario, U, con los programas. Entre los dos, la frontera. Hay tres puertas hacia arriba: la llamada al sistema, que el programa pide con ecall y es síncrona y voluntaria; la excepción, que causa un error de la propia instrucción y es síncrona; y la interrupción, que viene de un dispositivo o del temporizador y es asíncrona. Hay una sola puerta hacia abajo: la instrucción de regreso sret." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s02d1-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s02d1-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s02d1-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s02d1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DOS MODOS, TRES PUERTAS HACIA ARRIBA Y UNA HACIA ABAJO</text>
+<rect x="20" y="40" width="640" height="130" rx="6" class="c-red"/>
+<text x="34" y="60" class="t t-xs t-b k-red" text-anchor="start">MODO SUPERVISOR (S): EL NÚCLEO</text>
+<rect x="40" y="76" width="180" height="70" rx="6" class="caja"/>
+<text x="130" y="109" class="t t-s t-b" text-anchor="middle">Tabla de llamadas</text>
+<text x="130" y="124" class="t t-xs t-m" text-anchor="middle">stvec apunta al despachador</text>
+<rect x="240" y="76" width="180" height="70" rx="6" class="caja"/>
+<text x="330" y="109" class="t t-s t-b" text-anchor="middle">Planificador</text>
+<text x="330" y="124" class="t t-xs t-m" text-anchor="middle">reparte el procesador</text>
+<rect x="440" y="76" width="200" height="70" rx="6" class="caja"/>
+<text x="540" y="109" class="t t-s t-b" text-anchor="middle">Controladores</text>
+<text x="540" y="124" class="t t-xs t-m" text-anchor="middle">consola, teclado, disco</text>
+<text x="20" y="195" class="t t-xs t-b k-apl" text-anchor="start">FRONTERA DE PROTECCIÓN</text>
+<line x1="20" y1="180" x2="840" y2="180" class="ln ln-d s-apl" style="stroke-width:2.2"/>
+<rect x="20" y="200" width="640" height="130" rx="6" class="c-enl"/>
+<text x="34" y="220" class="t t-xs t-b k-enl" text-anchor="start">MODO USUARIO (U): LOS PROGRAMAS</text>
+<rect x="40" y="236" width="180" height="70" rx="6" class="caja"/>
+<text x="130" y="269" class="t t-s t-b" text-anchor="middle">consola</text>
+<text x="130" y="284" class="t t-xs t-m" text-anchor="middle">texto, datos y pila propios</text>
+<rect x="240" y="236" width="180" height="70" rx="6" class="caja"/>
+<text x="330" y="269" class="t t-s t-b" text-anchor="middle">lista</text>
+<text x="330" y="284" class="t t-xs t-m" text-anchor="middle">suma [3, 7, 1, 9, 5]</text>
+<rect x="440" y="236" width="200" height="70" rx="6" class="caja"/>
+<text x="540" y="269" class="t t-s t-b" text-anchor="middle">cualquier programa</text>
+<text x="540" y="284" class="t t-xs t-m" text-anchor="middle">no toca el hardware</text>
+<rect x="690" y="40" width="150" height="56" rx="6" class="c-fis"/>
+<text x="765" y="66" class="t t-s t-b" text-anchor="middle">Dispositivo</text>
+<text x="765" y="81" class="t t-xs t-m" text-anchor="middle">teclado, reloj, disco</text>
+<line x1="765" y1="96" x2="765" y2="176" class="ln s-fis" marker-end="url(#s02d1-fis)" style="stroke-width:1.8"/>
+<text x="775" y="134" class="t t-s t-b k-fis" text-anchor="start">③ interrupción</text>
+<text x="775" y="150" class="t t-xs t-m" text-anchor="start">asíncrona</text>
+<line x1="230" y1="300" x2="230" y2="150" class="ln s-red" marker-end="url(#s02d1-red)" style="stroke-width:2"/>
+<text x="230" y="352" class="t t-s t-b k-red" text-anchor="middle">① ecall</text>
+<text x="230" y="368" class="t t-xs t-m" text-anchor="middle">síncrona, voluntaria</text>
+<line x1="430" y1="300" x2="430" y2="150" class="ln s-apl" marker-end="url(#s02d1-apl)" style="stroke-width:2"/>
+<text x="430" y="352" class="t t-s t-b k-apl" text-anchor="middle">② excepción</text>
+<text x="430" y="368" class="t t-xs t-m" text-anchor="middle">síncrona, por error de la instrucción</text>
+<line x1="650" y1="150" x2="650" y2="300" class="ln s-enl" marker-end="url(#s02d1-enl)" style="stroke-width:2"/>
+<text x="650" y="352" class="t t-s t-b k-enl" text-anchor="middle">sret: la única bajada</text>
+<text x="650" y="368" class="t t-xs t-m" text-anchor="middle">restaura el modo guardado en SPP</text>
+<text x="430" y="412" class="t t-xs t-m" text-anchor="middle">Hacia arriba se entra solo por una trampa que salta a la dirección que eligió el núcleo (stvec).</text>
+</svg></div><figcaption><b>Dos modos, tres puertas hacia arriba y una hacia abajo.</b> Arriba, en azul, el modo supervisor S con el núcleo: la tabla de llamadas, el planificador y los controladores. Abajo, en verde, el modo usuario U con la consola, <code>lista</code> y cualquier otro programa. La línea punteada es la frontera de protección. Hacia arriba hay tres puertas: ① la llamada al sistema (<code>ecall</code>), que el programa pide y es síncrona; ② la excepción, que causa un error de la propia instrucción; ③ la interrupción, que viene de un dispositivo (teclado, reloj, disco) y es asíncrona. Hacia abajo hay una sola: <code>sret</code>.</figcaption></figure></section>
+<section><h2>Trampas, excepciones e interrupciones: tres maneras de entrar al núcleo</h2><div class="prose"><p>El hardware llama <b>trampa</b> (<i>trap</i>) al salto mismo al núcleo, y hay tres causas, que ya aparecen en Arquitectura con los CSR de modo M; en modo S son los mismos mecanismos con otros nombres:</p><div class="tbl"><table><thead><tr><th>Puerta</th><th>Quién la causa</th><th>Sincronía</th><th>Ejemplo</th><th><code>scause</code></th><th>¿Qué queda en <code>sepc</code>?</th></tr></thead><tbody><tr><td><b>Llamada al sistema</b> (<i>system call</i>)</td><td>el programa, a propósito, con <code>ecall</code></td><td>síncrona</td><td><code>write(1, …)</code></td><td>8 (<code>ecall</code> desde U)</td><td>el propio <code>ecall</code>; el núcleo suma 4</td></tr><tr><td><b>Excepción</b> (<i>exception</i>)</td><td>un error de la instrucción en curso</td><td>síncrona</td><td>leer una dirección prohibida o ejecutar una instrucción ilegal</td><td>2, 5, 7, 13, 15…</td><td>la instrucción que falló</td></tr><tr><td><b>Interrupción</b> (<i>interrupt</i>)</td><td>un dispositivo, el reloj u otro núcleo</td><td>asíncrona</td><td>llegó una tecla; venció el cuanto de tiempo</td><td>bit alto en 1</td><td>la siguiente instrucción por ejecutar</td></tr></tbody></table></div><p>La diferencia práctica es quién decide el momento. En una llamada al sistema, el programa lo decide y espera la respuesta: es como una llamada a función cara. En una excepción, el programa no lo decidió, pero el núcleo suele <b>terminarlo</b> (el famoso <code>Segmentation fault</code> es una excepción de acceso que el núcleo convierte en una señal, capítulo 3) o, en un fallo de página, <b>arreglar el problema y repetir la instrucción</b> (capítulo 10). En una interrupción, el programa ni se entera: el núcleo atiende, guarda y devuelve el control tal cual lo encontró. De las tres, la interrupción del reloj es la que le permite al núcleo recuperar el procesador de un programa que no lo suelta, y por eso es la base de la planificación (capítulo 5).</p><p>En x86-64 se llaman igual: las excepciones tienen números de vector (el 14 es el fallo de página, el 0 la división por cero) y las interrupciones, los suyos. La palabra <i>trap</i> en x86 designa además un tipo de excepción, y en la bibliografía en español «trampa» y «excepción» se usan a veces como sinónimos: si lees otro libro, fíjate en cuál de las dos acepciones usa.</p></div></section>
+<section><h2>Una llamada al sistema paso a paso: número, registros, instrucción <code>ecall</code> y regreso</h2><div class="prose"><p>Un programa en modo U quiere escribir «hola» en la consola. El núcleo del juguete sigue la misma convención que Linux en RISC-V (<i>Reduced Instruction Set Computer Five</i>, la arquitectura abierta del curso de Arquitectura): <b>el número de la llamada va en <code>a7</code>, los argumentos en <code>a0</code> a <code>a2</code>, la instrucción es <code>ecall</code> y el resultado vuelve en <code>a0</code></b>. Los números del juguete son propios (más abajo) y los de Linux, otros: <code>write</code> es 64 y <code>exit</code> es 93 en Linux RISC-V.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">        li    a7, 1              # n.º de la llamada: write</span>
+<span class="ln">        li    a0, 1              # descriptor 1: la consola (stdout)</span>
+<span class="ln">        li    a1, 0x1000         # dirección del texto «hola\n» en los datos</span>
+<span class="ln">        li    a2, 5              # cuántos bytes</span>
+<span class="ln">        ecall                    # cruza la frontera</span>
+<span class="ln">        # al volver, a0 = 5: los bytes escritos</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Las direcciones del ejemplo (como 0x1000) son las del espacio del programa; el <a href="09-memoria-virtual.html">capítulo 9</a> explica cómo se traducen a marcos de la memoria física.</p><p>¿Qué pasa en cada paso? Sigue la numeración de la figura:</p><ol class="steps"><li><span>El programa prepara <code>a7</code>, <code>a0</code>, <code>a1</code> y <code>a2</code>. Hasta aquí es código común.</span></li><li><span>Ejecuta <code>ecall</code>. Para el procesador es una excepción de causa 8, porque se ejecutó en modo U.</span></li><li><span><b>El hardware, en un solo paso:</b> guarda en <code>sepc</code> la dirección del <code>ecall</code>, pone 8 en <code>scause</code>, anota en <code>sstatus.SPP</code> el modo anterior (U), pasa a modo S y salta a la dirección de <code>stvec</code>.</span></li><li><span><b>El núcleo</b> guarda los 31 registros del programa (no puede pisarlos), lee <code>scause</code> y ve que es una llamada al sistema.</span></li><li><span><b>El despachador</b> (<i>dispatcher</i>) usa <code>a7</code> como índice de la <b>tabla de llamadas</b> (<i>system call table</i>), un arreglo de punteros a funciones, y salta a <code>sys_write</code>. Antes de hacer nada, esa función <b>revisa los argumentos</b>: ¿el búfer está dentro de la memoria del programa? ¿El descriptor es válido? El núcleo no confía en nadie.</span></li><li><span><code>sys_write</code> entrega los 5 bytes al <b>controlador de la consola</b> (<i>console driver</i>), que los escribe en el registro de salida del dispositivo.</span></li><li><span>El núcleo deja el resultado en <code>a0</code> y <b>suma 4 a <code>sepc</code></b>, para volver a la instrucción siguiente y no repetir el <code>ecall</code>.</span></li><li><span><b><code>sret</code></b> (<i>supervisor return</i>) restaura el modo guardado en <code>SPP</code> y salta a <code>sepc</code>: el programa sigue en modo U, con el 5 en <code>a0</code>.</span></li></ol></div><figure class="fig fig-flujo" id="02-diagrama-2"><div class="lienzo"><svg viewBox="0 0 880 624" style="min-width:720px" role="img" aria-label="Diagrama de secuencia de la llamada al sistema write en el sistema de juguete. Participantes: el programa en modo U, el hardware con sus CSR, el núcleo en modo S y el controlador de la consola. 1, el programa carga a7 igual a 1, a0 igual a 1, a1 igual a 0x1000 y a2 igual a 5. 2, ejecuta ecall en 0x0040. 3, el hardware guarda sepc igual a 0x0040, scause igual a 8, SPP igual a U, pasa a modo S y salta a stvec. 4, el núcleo guarda los registros y busca la entrada 1 de la tabla de llamadas. 5, sys_write entrega los 5 bytes al controlador de la consola. 6, el controlador los escribe en el registro de salida. 7, el núcleo deja a0 igual a 5 y suma 4 a sepc. 8, sret vuelve al modo U en 0x0044. Fases: cruce de ida, servicio y cruce de vuelta. Las direcciones son las del espacio del programa; el capítulo 9 explica cómo se traducen a marcos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s02d2-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s02d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s02d2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s02d2-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UNA LLAMADA AL SISTEMA, write(1, «hola↵», 5), EN EL JUGUETE</text>
+<rect x="25" y="40" width="130" height="44" rx="6" class="c-enl"/>
+<text x="90" y="60" class="t t-s t-b" text-anchor="middle">Programa</text>
+<text x="90" y="75" class="t t-xs t-m" text-anchor="middle">modo U</text>
+<line x1="90" y1="84" x2="90" y2="580" class="vida"/>
+<rect x="225" y="40" width="130" height="44" rx="6" class="c-red"/>
+<text x="290" y="60" class="t t-s t-b" text-anchor="middle">Hardware y CSR</text>
+<text x="290" y="75" class="t t-xs t-m" text-anchor="middle">sepc, scause, SPP</text>
+<line x1="290" y1="84" x2="290" y2="580" class="vida"/>
+<rect x="435" y="40" width="130" height="44" rx="6" class="c-apl"/>
+<text x="500" y="60" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="500" y="75" class="t t-xs t-m" text-anchor="middle">modo S, en stvec</text>
+<line x1="500" y1="84" x2="500" y2="580" class="vida"/>
+<rect x="635" y="40" width="130" height="44" rx="6" class="c-fis"/>
+<text x="700" y="60" class="t t-s t-b" text-anchor="middle">Consola</text>
+<text x="700" y="75" class="t t-xs t-m" text-anchor="middle">controlador</text>
+<line x1="700" y1="84" x2="700" y2="580" class="vida"/>
+<path d="M90 112 h38 v22 h-34" class="ln s-enl" marker-end="url(#s02d2-enl)" style="fill:none"/>
+<text x="136" y="118" class="t t-s t-b k-enl" text-anchor="start">① a7=1 (write), a0=1</text>
+<text x="136" y="134" class="t t-xs t-mono" text-anchor="start">a1=0x1000, a2=5</text>
+<line x1="94" y1="172" x2="286" y2="172" class="ln s-enl" marker-end="url(#s02d2-enl)" style="stroke-width:1.8"/>
+<text x="190" y="164" class="t t-s t-b k-enl" text-anchor="middle">② ecall en 0x0040</text>
+<text x="190" y="188" class="t t-xs t-m" text-anchor="middle">instrucción a propósito</text>
+<line x1="294" y1="228" x2="496" y2="228" class="ln s-red" marker-end="url(#s02d2-red)" style="stroke-width:1.8"/>
+<text x="395" y="220" class="t t-s t-b k-red" text-anchor="middle">③ trampa</text>
+<text x="395" y="244" class="t t-xs t-mono" text-anchor="middle">sepc=0x40 scause=8 SPP=U, modo S</text>
+<path d="M500 276 h40 v24 h-36" class="ln s-apl" marker-end="url(#s02d2-apl)" style="fill:none"/>
+<text x="546" y="282" class="t t-s t-b k-apl" text-anchor="start">④ guarda registros</text>
+<text x="546" y="298" class="t t-xs t-mono" text-anchor="start">tabla[a7=1] = sys_write</text>
+<line x1="504" y1="344" x2="696" y2="344" class="ln s-apl" marker-end="url(#s02d2-apl)" style="stroke-width:1.8"/>
+<text x="600" y="336" class="t t-s t-b k-apl" text-anchor="middle">⑤ 5 bytes</text>
+<text x="600" y="360" class="t t-xs t-m" text-anchor="middle">desde la memoria del programa</text>
+<text x="700" y="412" class="t t-s t-b k-fis" text-anchor="middle">⑥ escribe «hola↵» en el</text>
+<text x="700" y="428" class="t t-xs t-mono" text-anchor="middle">registro de salida</text>
+<line x1="696" y1="456" x2="504" y2="456" class="ln s-fis" marker-end="url(#s02d2-fis)" style="stroke-width:1.8"/>
+<text x="600" y="448" class="t t-s t-b k-fis" text-anchor="middle">listo: 5</text>
+<line x1="496" y1="492" x2="296" y2="492" class="ln s-apl" marker-end="url(#s02d2-apl)" style="stroke-width:1.8"/>
+<text x="395" y="484" class="t t-s t-b k-apl" text-anchor="middle">⑦ a0=5, sepc=0x44</text>
+<line x1="496" y1="540" x2="96" y2="540" class="ln s-enl" marker-end="url(#s02d2-enl)" style="stroke-width:1.8"/>
+<text x="296" y="532" class="t t-s t-b k-enl" text-anchor="middle">⑧ sret</text>
+<text x="296" y="556" class="t t-xs t-mono" text-anchor="middle">modo U, pc=0x0044, a0=5</text>
+<rect x="790" y="148" width="10" height="100" rx="6" class="c-red"/>
+<text x="808" y="192" class="t t-s t-b" text-anchor="start">Cruce</text>
+<text x="808" y="208" class="t t-s t-b" text-anchor="start">de ida</text>
+<rect x="790" y="270" width="10" height="210" rx="6" class="c-apl"/>
+<text x="808" y="380" class="t t-s t-b" text-anchor="start">Servicio</text>
+<rect x="790" y="500" width="10" height="56" rx="6" class="c-enl"/>
+<text x="808" y="524" class="t t-s t-b" text-anchor="start">Cruce</text>
+<text x="808" y="540" class="t t-s t-b" text-anchor="start">de vuelta</text>
+<text x="20" y="608" class="t t-xs t-m" text-anchor="start">Las direcciones (0x0040, 0x1000) son las del espacio del programa; el capítulo 9 explica cómo se traducen a marcos.</text>
+</svg></div><figcaption><b>Una llamada al sistema, <code>write(1, «hola», 5)</code>, de ida y vuelta en el juguete.</b> Cuatro participantes: el programa en modo U, el hardware con sus CSR, el núcleo en modo S y el controlador de la consola. ① El programa carga <code>a7</code>=1 y los argumentos. ② Ejecuta <code>ecall</code> en 0x0040. ③ El hardware guarda <code>sepc</code>=0x0040, <code>scause</code>=8 y <code>SPP</code>=U, pasa a modo S y salta a <code>stvec</code>. ④ El núcleo guarda los registros y busca la entrada 1 de la tabla. ⑤ <code>sys_write</code> entrega los 5 bytes al controlador. ⑥ Este los escribe en el registro de salida y avisa que terminó. ⑦ El núcleo deja <code>a0</code>=5 y <code>sepc</code>=0x0044. ⑧ <code>sret</code> vuelve a modo U en 0x0044. A la derecha, las fases: el cruce de ida, el servicio y el cruce de vuelta.</figcaption></figure><div class="lab" id="02-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una llamada al sistema en cámara lenta: del programa a la trampa, al despachador, al controlador y de vuelta</h3></div><p class="hint">Elige una llamada (<code>write</code>, <code>read</code>, <code>exit</code> o un número que no existe) y avanza paso a paso. Mira cómo cambian el modo, <code>sepc</code>, <code>scause</code> y los registros <code>a0</code> a <code>a7</code>, y en qué lado de la frontera ocurre cada paso. Compara qué pasa con <code>exit</code>, que no regresa, y con el número 99, que devuelve -1.</p><style>
+[id="02-lab-1"] .so2a-pista{display:grid;grid-template-columns:78px 1fr;gap:6px 10px;align-items:stretch}
+[id="02-lab-1"] .so2a-niv{font:700 .8rem var(--f-display);display:flex;align-items:center;justify-content:center;border-radius:8px;padding:6px;text-align:center}
+[id="02-lab-1"] .so2a-niv.s{background:var(--warm-soft);color:var(--warm)}
+[id="02-lab-1"] .so2a-niv.u{background:var(--good-soft);color:var(--good)}
+[id="02-lab-1"] .so2a-carril{border:1px dashed var(--line);border-radius:8px;min-height:44px;display:flex;align-items:center;gap:8px;padding:6px 8px;flex-wrap:wrap}
+[id="02-lab-1"] .so2a-ficha{font:600 .78rem var(--f-mono);background:var(--card);border:1.5px solid var(--accent);border-radius:6px;padding:4px 8px;white-space:nowrap}
+[id="02-lab-1"] .so2a-ficha.hoy{background:var(--accent-soft);border-width:2.5px}
+[id="02-lab-1"] .so2a-ficha.mal{border-color:var(--warm);color:var(--warm)}
+[id="02-lab-1"] .so2a-front{grid-column:2;font:600 .72rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:center;border-top:2px solid var(--warm);padding-top:2px}
+[id="02-lab-1"] .so2a-reg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px}
+[id="02-lab-1"] .so2a-reg div{background:var(--paper);border-radius:6px;padding:5px 8px;font:500 .8rem var(--f-mono);display:flex;justify-content:space-between;gap:8px}
+[id="02-lab-1"] .so2a-reg b.cambio{color:var(--warm)}
+[id="02-lab-1"] .so2a-con{font:500 .86rem var(--f-mono);background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 12px;min-height:2.2em}
+[id="02-lab-1"] ol.so2a-pasos{margin:0;padding-left:1.4em;font-size:.92rem;display:grid;gap:2px}
+[id="02-lab-1"] ol.so2a-pasos li.hoy{font-weight:700;color:var(--accent)}
+[id="02-lab-1"] ol.so2a-pasos li.no{color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Llamada que hace el programa
+    <select id="s2l1-call">
+      <option value="write" selected>write(1, «hola↵», 5)</option>
+      <option value="read">read(0, búfer, 1) · hay una tecla «A»</option>
+      <option value="exit">exit(25)</option>
+      <option value="mala">una llamada con el número 99</option>
+    </select>
+  </label>
+</div>
+<div class="btns">
+  <button type="button" id="s2l1-paso" class="primary">Paso siguiente</button>
+  <button type="button" id="s2l1-cero">Reiniciar</button>
+</div>
+<div class="so2a-pista">
+  <div class="so2a-niv s">modo S<br>núcleo</div><div class="so2a-carril" id="s2l1-cs"></div>
+  <span></span><div class="so2a-front">frontera: se cruza hacia arriba solo con una trampa</div>
+  <div class="so2a-niv u">modo U<br>programa</div><div class="so2a-carril" id="s2l1-cu"></div>
+</div>
+<div class="so2a-reg">
+  <div><span>modo</span><b id="s2l1-r-modo"></b></div>
+  <div><span>pc</span><b id="s2l1-r-pc"></b></div>
+  <div><span>a7</span><b id="s2l1-r-a7"></b></div>
+  <div><span>a0</span><b id="s2l1-r-a0"></b></div>
+  <div><span>a1</span><b id="s2l1-r-a1"></b></div>
+  <div><span>a2</span><b id="s2l1-r-a2"></b></div>
+  <div><span>sepc</span><b id="s2l1-r-sepc"></b></div>
+  <div><span>scause</span><b id="s2l1-r-scause"></b></div>
+</div>
+<div class="so2a-con" id="s2l1-con" aria-label="Consola"></div>
+<ol class="so2a-pasos" id="s2l1-lista"></ol>
+<p class="hint">Las direcciones (0x0040, 0x1000, 0x1010) son las del espacio del programa; el capítulo 9 explica cómo se traducen a marcos de la memoria física.</p>
+<div class="readout texto" id="s2l1-out" aria-live="polite"></div></div><div class="prose"><p>En x86-64 la secuencia es la misma con otros nombres: el número va en <code>rax</code>, los argumentos en <code>rdi</code>, <code>rsi</code>, <code>rdx</code>, <code>r10</code>, <code>r8</code> y <code>r9</code>, la instrucción es <code>syscall</code> (que guarda la dirección de retorno en <code>rcx</code> y las banderas en <code>r11</code>) y el regreso es <code>sysret</code>. Ahí <code>write</code> es el número 1. Antes de <code>syscall</code> existían <code>int 0x80</code> (una interrupción por software, más lenta) y <code>sysenter</code>; en ARM es <code>svc</code>. El patrón es siempre el mismo: <b>un número, unos registros, una instrucción que cruza y un valor de retorno</b>.</p></div></section>
+<section><h2>La biblioteca estándar como intermediaria: <code>printf</code> termina en <code>write</code></h2><div class="prose"><p>Nadie escribe ese ensamblador a mano. Cuando llamas <code>printf("hola\n")</code> en C o <code>print("hola")</code> en Python, lo que ejecutas es código de la <b>biblioteca estándar</b> (<i>standard library</i>, <code>libc</code> en C), que corre en modo U, dentro de tu propio proceso, y es una intermediaria entre tu programa y el núcleo. Hace tres cosas:</p><ol class="steps"><li><span><b>Da formato:</b> convierte <code>%d</code> y compañía en caracteres.</span></li><li><span><b>Guarda en un búfer</b> (<i>buffer</i>): <code>stdout</code> no escribe cada carácter apenas lo recibe, sino que los junta en un arreglo en memoria. Cuándo lo vacía depende de adónde va la salida: con una terminal, en cada salto de línea; con un archivo o una tubería (<i>pipe</i>), solo cuando se llena (por lo general unos 4 KiB) o cuando el programa termina.</span></li><li><span><b>Llama a la envoltura</b> (<i>wrapper</i>) <code>write</code>, una función pequeña de la biblioteca que pone el número en <code>a7</code>, los argumentos en <code>a0</code>–<code>a2</code> y ejecuta <code>ecall</code>. Para tu programa es una función más; por dentro es el cruce.</span></li></ol></div><figure class="fig fig-capas" id="02-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:700px" role="img" aria-label="Pila de capas desde printf hasta el controlador de la consola. En modo usuario: la aplicación llama a printf con la cadena hola y un salto de línea; la biblioteca estándar de C la formatea y la deja en el búfer de stdout, que solo se vacía si hay un salto de línea con terminal, si se llena, o al salir; la envoltura write de la biblioteca pone el número en a7 y los argumentos en a0 a a2; la instrucción ecall cruza la frontera. En modo supervisor: el despachador, la función sys_write y el controlador de la consola, que escribe en el registro de salida." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s02d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DE printf A LA CONSOLA: CADA CAPA HACE UN POCO</text>
+<rect x="20" y="40" width="400" height="54" rx="6" class="c-enl"/>
+<text x="220" y="65" class="t t-s t-b" text-anchor="middle">Aplicación</text>
+<text x="220" y="80" class="t t-xs t-mono" text-anchor="middle">printf("hola\n");</text>
+<text x="440" y="62" class="t t-xs t-m" text-anchor="start">tu código, en modo U</text>
+<rect x="20" y="110" width="400" height="54" rx="6" class="c-tra"/>
+<text x="220" y="135" class="t t-s t-b" text-anchor="middle">Biblioteca estándar (libc)</text>
+<text x="220" y="150" class="t t-xs t-mono" text-anchor="middle">formatea y deja «hola\n» en el búfer de stdout</text>
+<text x="440" y="132" class="t t-xs t-m" text-anchor="start">con terminal vacía el búfer en cada \n</text>
+<rect x="20" y="180" width="400" height="54" rx="6" class="c-red"/>
+<text x="220" y="205" class="t t-s t-b" text-anchor="middle">Envoltura write()</text>
+<text x="220" y="220" class="t t-xs t-mono" text-anchor="middle">a7=1, a0=1, a1=dirección, a2=5</text>
+<text x="440" y="202" class="t t-xs t-m" text-anchor="start">un truco de lenguaje: pone los registros y ejecuta ecall</text>
+<rect x="20" y="250" width="400" height="54" rx="6" class="c-apl"/>
+<text x="220" y="275" class="t t-s t-b" text-anchor="middle">ecall</text>
+<text x="220" y="290" class="t t-xs t-mono" text-anchor="middle">la instrucción que cruza</text>
+<text x="440" y="272" class="t t-xs t-m" text-anchor="start">trampa: scause=8, modo S</text>
+<line x1="20" y1="322" x2="840" y2="322" class="ln ln-d s-apl" style="stroke-width:2.2"/>
+<text x="430" y="316" class="t t-xs t-b k-apl" text-anchor="middle">FRONTERA</text>
+<rect x="20" y="340" width="400" height="48" rx="6" class="c-fis"/>
+<text x="220" y="362" class="t t-s t-b" text-anchor="middle">Despachador</text>
+<text x="220" y="377" class="t t-xs t-mono" text-anchor="middle">tabla[a7] → sys_write</text>
+<rect x="20" y="400" width="400" height="48" rx="6" class="c-fis"/>
+<text x="220" y="422" class="t t-s t-b" text-anchor="middle">sys_write y controlador</text>
+<text x="220" y="437" class="t t-xs t-mono" text-anchor="middle">copia 5 bytes al registro de salida de la consola</text>
+<text x="440" y="368" class="t t-xs t-m" text-anchor="start">modo S: el núcleo decide si la llamada es válida</text>
+<text x="440" y="428" class="t t-xs t-m" text-anchor="start">modo S: el controlador habla con el hardware</text>
+<line x1="220" y1="94" x2="220" y2="110" class="ln s-red" marker-end="url(#s02d3-red)" style="stroke-width:1.6"/>
+<line x1="220" y1="164" x2="220" y2="180" class="ln s-red" marker-end="url(#s02d3-red)" style="stroke-width:1.6"/>
+<line x1="220" y1="234" x2="220" y2="250" class="ln s-red" marker-end="url(#s02d3-red)" style="stroke-width:1.6"/>
+<line x1="220" y1="304" x2="220" y2="320" class="ln s-red" marker-end="url(#s02d3-red)" style="stroke-width:1.6"/>
+<line x1="220" y1="388" x2="220" y2="400" class="ln s-red" marker-end="url(#s02d3-red)" style="stroke-width:1.6"/>
+</svg></div><figcaption><b>De <code>printf</code> a la consola: cada capa hace un poco.</b> En modo U, de arriba abajo: la aplicación llama a <code>printf("hola\n")</code>; la biblioteca estándar formatea y deja «hola\n» en el búfer de <code>stdout</code>; la envoltura <code>write()</code> carga <code>a7</code>=1 y los argumentos; <code>ecall</code> cruza la frontera. En modo S, debajo de la línea: el despachador consulta la tabla con <code>a7</code>, y <code>sys_write</code> junto con el controlador copian los 5 bytes al registro de salida de la consola.</figcaption></figure><div class="prose"><p>Este arreglo explica un efecto que desconcierta a quien empieza: si tu programa imprime y luego se cuelga o muere por una excepción, el texto puede <b>no aparecer</b>, porque sigue en el búfer de la biblioteca y nunca llegó al núcleo. También explica por qué un <code>print</code> que salió bien en la terminal sale en otro orden cuando rediriges la salida a un archivo mientras los errores (<code>stderr</code>, sin búfer) salen al instante.</p><p>Esta capa se ve con una herramienta: <code>strace</code> en Linux imprime cada llamada al sistema que hace un programa, con sus argumentos y su resultado. Con un <code>print("hola")</code> verás, al final, algo como <code>write(1, "hola\n", 5) = 5</code>: esa línea es todo lo que el núcleo supo de tu <code>print</code>.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Traza las llamadas al sistema de un comando sencillo</h3></div><p>Vas a contar cuántas llamadas al sistema hace <code>ls</code>, un programa que parece trivial. En Linux basta <code>strace</code>; en macOS, <code>dtruss</code> necesita permisos de administrador y suele estar bloqueado por la protección de integridad del sistema (SIP, <i>System Integrity Protection</i>) para los programas de Apple (por eso la pestaña de macOS es opcional: si falla, usa Linux o WSL); en Windows, la opción más directa es WSL (<i>Windows Subsystem for Linux</i>, subsistema de Windows para Linux), o bien Process Monitor de Sysinternals, que muestra las llamadas de un proceso, con filtro por nombre.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>wsl strace -c ls</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><p class="cmd-nota">macOS (opcional: SIP suele bloquearlo; entonces usa Linux o WSL)</p><div class="cmd-l"><code>sudo dtruss -c ls</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>strace -c ls</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la tabla que imprime al final: una fila por llamada, con cuántas veces se ejecutó y cuánto tiempo acumuló.</span></li><li><span>Repite con <code>strace ls</code> (sin <code>-c</code>) y busca, casi al final, la línea <code>write(1, …)</code> con los nombres de los archivos.</span></li></ol><p><b>Qué observar:</b> cuántas llamadas hace un programa que parece trivial (decenas, y muchas más si lo traces entero), y cuáles se repiten: <code>openat</code>, <code>read</code>, <code>close</code>, <code>fstat</code> (en Linux reciente puede salir como <code>newfstatat</code>), <code>mmap</code> y <code>write</code>. La mayor parte del trabajo de arrancar es cargar bibliotecas, y el único <code>write</code> de verdad es el que escribe el resultado.</p></div></section>
+<section><h2>POSIX y la API de Win32: dos contratos con las mismas ideas</h2><div class="prose"><p>Un programa que corre sobre un sistema operativo depende de un contrato: qué llamadas existen, con qué argumentos y qué significan. Hay dos grandes.</p><p><b>POSIX</b> (<i>Portable Operating System Interface</i>, interfaz portátil de sistemas operativos) es un estándar del IEEE (<i>Institute of Electrical and Electronics Engineers</i>) que desde 1988 define el contrato de la familia Unix: <code>open</code>, <code>read</code>, <code>write</code>, <code>close</code>, <code>fork</code>, <code>exec</code>, <code>wait</code>, <code>pipe</code>, las señales y los hilos de <code>pthreads</code>. Linux lo sigue casi por completo y macOS está certificado. Un programa escrito contra POSIX se compila en ambos casi sin cambios.</p><p><b>Win32</b> es la API (<i>Application Programming Interface</i>, interfaz de programación de aplicaciones) de Windows, y su contrato: <code>CreateFile</code>, <code>ReadFile</code>, <code>WriteFile</code>, <code>CloseHandle</code>, <code>CreateProcess</code>, <code>WaitForSingleObject</code>. No es POSIX, aunque las ideas son las mismas: un archivo se <b>abre</b> y devuelve un número que lo representa (un <b>descriptor</b> en POSIX, un <b>identificador</b> o <i>handle</i> en Win32), se lee y se escribe con él y se cierra. Dos diferencias importan. Primero, en Win32 casi todo se pide con una función que recibe muchos parámetros (<code>CreateFileW</code> tiene siete), mientras que POSIX prefiere llamadas pequeñas. Segundo, y más profundo: <b>en Linux el contrato estable es el número de la llamada</b> (el de <code>write</code> en x86-64 es 1 desde el inicio y no cambia, porque el núcleo promete no romper los programas), mientras que <b>en Windows el contrato estable es Win32</b>, y los números de las llamadas del núcleo (los de <code>ntdll.dll</code>) cambian entre versiones. Por eso en Windows nadie ejecuta <code>syscall</code> a mano: llama a <code>kernel32.dll</code> o <code>KernelBase.dll</code>, que llaman a <code>ntdll.dll</code>, que sí ejecuta la instrucción con el número de esa versión.</p></div><figure class="fig fig-comparacion" id="02-diagrama-4"><div class="lienzo"><svg viewBox="0 0 880 470" style="min-width:720px" role="img" aria-label="Comparación entre POSIX en Linux y macOS y la API de Win32 en Windows. Abrir: open frente a CreateFileW. Leer: read frente a ReadFile. Escribir: write frente a WriteFile. Cerrar: close frente a CloseHandle. Crear un proceso: fork seguido de exec frente a CreateProcessW. Memoria: mmap frente a VirtualAlloc y MapViewOfFile. Esperar a un hijo: wait frente a WaitForSingleObject. Abajo, el camino hasta el núcleo: en Linux, la biblioteca de C ejecuta la instrucción syscall con un número estable; en Windows, la aplicación llama a kernel32 y KernelBase, que llaman a ntdll, que ejecuta syscall con un número que cambia entre versiones." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s02d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s02d4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s02d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DOS CONTRATOS, LAS MISMAS IDEAS</text>
+<text x="240" y="52" class="t t-b k-red" text-anchor="middle">POSIX (Linux, macOS)</text>
+<text x="640" y="52" class="t t-b k-apl" text-anchor="middle">Win32 (Windows)</text>
+<rect x="80" y="66" width="320" height="32" rx="6" class="c-red"/>
+<text x="240" y="86" class="t t-s t-mono" text-anchor="middle">open(ruta, banderas)</text>
+<rect x="480" y="66" width="360" height="32" rx="6" class="c-apl"/>
+<text x="660" y="86" class="t t-s t-mono" text-anchor="middle">CreateFileW(ruta, …)</text>
+<text x="440" y="86" class="t t-xs t-b t-m" text-anchor="middle">abrir</text>
+<rect x="80" y="104" width="320" height="32" rx="6" class="c-red"/>
+<text x="240" y="124" class="t t-s t-mono" text-anchor="middle">read(fd, búfer, n)</text>
+<rect x="480" y="104" width="360" height="32" rx="6" class="c-apl"/>
+<text x="660" y="124" class="t t-s t-mono" text-anchor="middle">ReadFile(h, búfer, n, …)</text>
+<text x="440" y="124" class="t t-xs t-b t-m" text-anchor="middle">leer</text>
+<rect x="80" y="142" width="320" height="32" rx="6" class="c-red"/>
+<text x="240" y="162" class="t t-s t-mono" text-anchor="middle">write(fd, búfer, n)</text>
+<rect x="480" y="142" width="360" height="32" rx="6" class="c-apl"/>
+<text x="660" y="162" class="t t-s t-mono" text-anchor="middle">WriteFile(h, búfer, n, …)</text>
+<text x="440" y="162" class="t t-xs t-b t-m" text-anchor="middle">escribir</text>
+<rect x="80" y="180" width="320" height="32" rx="6" class="c-red"/>
+<text x="240" y="200" class="t t-s t-mono" text-anchor="middle">close(fd)</text>
+<rect x="480" y="180" width="360" height="32" rx="6" class="c-apl"/>
+<text x="660" y="200" class="t t-s t-mono" text-anchor="middle">CloseHandle(h)</text>
+<text x="440" y="200" class="t t-xs t-b t-m" text-anchor="middle">cerrar</text>
+<rect x="80" y="218" width="320" height="32" rx="6" class="c-red"/>
+<text x="240" y="238" class="t t-s t-mono" text-anchor="middle">fork() y luego exec()</text>
+<rect x="480" y="218" width="360" height="32" rx="6" class="c-apl"/>
+<text x="660" y="238" class="t t-s t-mono" text-anchor="middle">CreateProcessW(…)</text>
+<text x="440" y="238" class="t t-xs t-b t-m" text-anchor="middle">crear proceso</text>
+<rect x="80" y="256" width="320" height="32" rx="6" class="c-red"/>
+<text x="240" y="276" class="t t-s t-mono" text-anchor="middle">wait(&amp;estado)</text>
+<rect x="480" y="256" width="360" height="32" rx="6" class="c-apl"/>
+<text x="660" y="276" class="t t-s t-mono" text-anchor="middle">WaitForSingleObject(h, …)</text>
+<text x="440" y="276" class="t t-xs t-b t-m" text-anchor="middle">esperar al hijo</text>
+<rect x="80" y="294" width="320" height="32" rx="6" class="c-red"/>
+<text x="240" y="314" class="t t-s t-mono" text-anchor="middle">mmap(…)</text>
+<rect x="480" y="294" width="360" height="32" rx="6" class="c-apl"/>
+<text x="660" y="314" class="t t-s t-mono" text-anchor="middle">VirtualAlloc(…), MapViewOfFile(…)</text>
+<text x="440" y="314" class="t t-xs t-b t-m" text-anchor="middle">memoria</text>
+<text x="240" y="350" class="t t-s t-b k-red" text-anchor="middle">Linux: libc → syscall (número estable)</text>
+<rect x="80" y="360" width="150" height="36" rx="6" class="c-red"/>
+<text x="155" y="382" class="t t-s t-b" text-anchor="middle">libc</text>
+<rect x="250" y="360" width="150" height="36" rx="6" class="c-apl"/>
+<text x="325" y="376" class="t t-s t-b" text-anchor="middle">núcleo</text>
+<text x="325" y="391" class="t t-xs t-m" text-anchor="middle">syscall n.º 1 = write</text>
+<line x1="230" y1="378" x2="248" y2="378" class="ln s-red" marker-end="url(#s02d4-red)" style="stroke-width:1.8"/>
+<text x="640" y="350" class="t t-s t-b k-apl" text-anchor="middle">Windows: Win32 → ntdll → syscall (número cambia)</text>
+<rect x="450" y="360" width="110" height="36" rx="6" class="c-apl"/>
+<text x="505" y="376" class="t t-s t-b" text-anchor="middle">kernel32</text>
+<text x="505" y="391" class="t t-xs t-m" text-anchor="middle">KernelBase</text>
+<rect x="580" y="360" width="110" height="36" rx="6" class="c-tra"/>
+<text x="635" y="376" class="t t-s t-b" text-anchor="middle">ntdll.dll</text>
+<text x="635" y="391" class="t t-xs t-m" text-anchor="middle">NtWriteFile</text>
+<rect x="710" y="360" width="130" height="36" rx="6" class="c-fis"/>
+<text x="775" y="376" class="t t-s t-b" text-anchor="middle">núcleo NT</text>
+<text x="775" y="391" class="t t-xs t-m" text-anchor="middle">syscall n.º varía</text>
+<line x1="560" y1="378" x2="578" y2="378" class="ln s-apl" marker-end="url(#s02d4-apl)" style="stroke-width:1.8"/>
+<line x1="690" y1="378" x2="708" y2="378" class="ln s-tra" marker-end="url(#s02d4-tra)" style="stroke-width:1.8"/>
+<text x="440" y="432" class="t t-xs t-m" text-anchor="middle">El contrato estable de Windows es Win32; el de Linux es el número de la llamada.</text>
+<text x="440" y="450" class="t t-xs t-m" text-anchor="middle">Por eso un programa de Windows llama a la API y uno de Linux puede incluso saltarse la biblioteca.</text>
+</svg></div><figcaption><b>Dos contratos, las mismas ideas.</b> Dos columnas: POSIX (Linux y macOS), en azul, y Win32 (Windows), en rosa, con siete filas que se corresponden: abrir (<code>open</code> y <code>CreateFileW</code>), leer (<code>read</code> y <code>ReadFile</code>), escribir (<code>write</code> y <code>WriteFile</code>), cerrar (<code>close</code> y <code>CloseHandle</code>), crear un proceso (<code>fork</code> más <code>exec</code> frente a <code>CreateProcessW</code>), esperar al hijo (<code>wait</code> y <code>WaitForSingleObject</code>) y memoria (<code>mmap</code> y <code>VirtualAlloc</code>). Abajo, el camino hasta el núcleo: en Linux, la biblioteca llama a <code>syscall</code> con un número estable; en Windows, la aplicación llama a <code>kernel32</code>, que llama a <code>ntdll</code>, que ejecuta <code>syscall</code> con un número que varía.</figcaption></figure><div class="prose"><p>Una consecuencia práctica: casi todos los lenguajes esconden este contrato. El <code>open()</code> de Python o el <code>Files</code> de Java llaman a <code>open</code> en Linux y a <code>CreateFile</code> en Windows, y esa es la razón por la que «el mismo programa» corre en los dos. El detalle de <code>fork</code> frente a <code>CreateProcess</code> está en el <a href="03-procesos.html">capítulo 3</a>.</p></div></section>
+<section><h2>El costo de cruzar: cambios de modo, vDSO y llamadas por lotes</h2><div class="prose"><p>Una llamada al sistema no es gratis. El cruce mismo (<code>ecall</code> o <code>syscall</code>, guardar registros, el despachador, <code>sret</code>) toma del orden de cien nanosegundos en un procesador moderno, y hasta unos pocos microsegundos con las <b>mitigaciones</b> (<i>mitigations</i>) que los sistemas agregaron después de Meltdown y Spectre, en 2018, como separar las tablas de páginas del núcleo y las del usuario (KPTI, <i>Kernel Page-Table Isolation</i>): ahora cada cruce puede cambiar de tabla. Y hay un costo escondido: el núcleo usa la caché y la TLB (<i>Translation Lookaside Buffer</i>, la caché de traducciones de direcciones), así que al volver, el programa encuentra parte de ellas ocupadas por otro código. Compara con el trabajo útil: copiar 4 KiB en memoria toma del orden de un microsegundo; escribirlos en un SSD (<i>Solid-State Drive</i>, unidad de estado sólido), decenas de microsegundos.</p><p>La lección de ingeniería es <b>cruzar menos veces</b>. Tres técnicas lo logran:</p><ul><li><b>Búferes.</b> Es la razón de ser del búfer de <code>stdout</code>: en lugar de 4.096 llamadas de 1 byte, una de 4.096 bytes. En el laboratorio de abajo, escribir 1 MiB byte por byte cuesta unos 210 ms; en bloques de 4 KiB, unos 0,16 ms: unas 1.340 veces menos (209,8 ms entre 156 µs).</li><li><b>El vDSO</b> (<i>virtual dynamic shared object</i>). Algunas llamadas solo <b>leen</b> datos del núcleo que no son secretos, como la hora. Linux los pone en una página de memoria que mapea en cada proceso y la biblioteca los lee <b>sin cruzar</b>: <code>clock_gettime</code>, <code>gettimeofday</code>, <code>time</code> y <code>getcpu</code> son llamadas al sistema que, en la práctica, ya no lo son. Por eso <code>strace</code> no las muestra.</li><li><b>Llamadas por lotes.</b> <code>writev</code> y <code>readv</code> escriben o leen varios búferes en una sola llamada; <code>sendmmsg</code> envía varios mensajes de red; y las interfaces asíncronas más nuevas, como <code>io_uring</code> de Linux (capítulo 12), dejan <b>encolar cientos de operaciones</b> en una región compartida con el núcleo y cruzar una sola vez, o ninguna.</li></ul></div><figure class="fig fig-comparacion" id="02-diagrama-5"><div class="lienzo"><svg viewBox="0 0 880 330" style="min-width:720px" role="img" aria-label="Costo de escribir 1 MiB con distintos tamaños de bloque, a 200 nanosegundos por cruce de la frontera y 0,1 nanosegundos por byte copiado. 1 byte: 1.048.576 llamadas, 209,8 ms, cruzar es el 100 por ciento; 16 bytes: 65.536 llamadas, 13,2 ms, cruzar es el 99 por ciento; 256 bytes: 4.096 llamadas, 924 µs, cruzar es el 89 por ciento; 4 KiB: 256 llamadas, 156 µs, cruzar es el 33 por ciento; 64 KiB: 16 llamadas, 108 µs, cruzar es el 3 por ciento. Cuanto más chico el bloque, más del tiempo se va en cruzar y no en trabajar." xmlns="http://www.w3.org/2000/svg">
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ESCRIBIR 1 MiB: CUÁNTO DEL TIEMPO SE VA EN CRUZAR</text>
+<text x="20" y="52" class="t t-xs t-b t-m" text-anchor="start">bloque</text>
+<text x="130" y="52" class="t t-xs t-b t-m" text-anchor="start">llamadas</text>
+<text x="250" y="52" class="t t-xs t-b t-m" text-anchor="start">reparto del tiempo</text>
+<text x="860" y="52" class="t t-xs t-b t-m" text-anchor="end">tiempo total</text>
+<text x="20" y="88" class="t t-s t-b" text-anchor="start">1 byte</text>
+<text x="130" y="88" class="t t-s t-mono" text-anchor="start">1.048.576</text>
+<rect x="250" y="70" width="439.8" height="28" rx="4" class="c-apl"/>
+<rect x="689.8" y="70" width="0.2" height="28" rx="4" class="c-enl"/>
+<text x="260" y="89" class="t t-xs t-b k-apl" text-anchor="start">100 % cruzando</text>
+<text x="860" y="89" class="t t-s t-b" text-anchor="end">209,8 ms</text>
+<text x="20" y="136" class="t t-s t-b" text-anchor="start">16 bytes</text>
+<text x="130" y="136" class="t t-s t-mono" text-anchor="start">65.536</text>
+<rect x="250" y="118" width="436.5" height="28" rx="4" class="c-apl"/>
+<rect x="686.5" y="118" width="3.5" height="28" rx="4" class="c-enl"/>
+<text x="260" y="137" class="t t-xs t-b k-apl" text-anchor="start">99 % cruzando</text>
+<text x="860" y="137" class="t t-s t-b" text-anchor="end">13,2 ms</text>
+<text x="20" y="184" class="t t-s t-b" text-anchor="start">256 bytes</text>
+<text x="130" y="184" class="t t-s t-mono" text-anchor="start">4.096</text>
+<rect x="250" y="166" width="390.1" height="28" rx="4" class="c-apl"/>
+<rect x="640.1" y="166" width="49.9" height="28" rx="4" class="c-enl"/>
+<text x="260" y="185" class="t t-xs t-b k-apl" text-anchor="start">89 % cruzando</text>
+<text x="860" y="185" class="t t-s t-b" text-anchor="end">924 µs</text>
+<text x="20" y="232" class="t t-s t-b" text-anchor="start">4 KiB</text>
+<text x="130" y="232" class="t t-s t-mono" text-anchor="start">256</text>
+<rect x="250" y="214" width="144.4" height="28" rx="4" class="c-apl"/>
+<rect x="394.4" y="214" width="295.6" height="28" rx="4" class="c-enl"/>
+<text x="260" y="233" class="t t-xs t-b k-apl" text-anchor="start">33 % cruzando</text>
+<text x="860" y="233" class="t t-s t-b" text-anchor="end">156 µs</text>
+<text x="20" y="280" class="t t-s t-b" text-anchor="start">64 KiB</text>
+<text x="130" y="280" class="t t-s t-mono" text-anchor="start">16</text>
+<rect x="250" y="262" width="13.0" height="28" rx="4" class="c-apl"/>
+<rect x="263.0" y="262" width="427.0" height="28" rx="4" class="c-enl"/>
+<text x="260" y="281" class="t t-xs t-b k-apl" text-anchor="start"></text>
+<text x="860" y="281" class="t t-s t-b" text-anchor="end">108 µs</text>
+<rect x="250" y="306" width="14" height="12" rx="3" class="c-apl"/>
+<text x="270" y="316" class="t t-xs t-m" text-anchor="start">cruzar la frontera (200 ns por llamada)</text>
+<rect x="520" y="306" width="14" height="12" rx="3" class="c-enl"/>
+<text x="540" y="316" class="t t-xs t-m" text-anchor="start">copiar los bytes (0,1 ns por byte)</text>
+</svg></div><figcaption><b>Escribir 1 MiB con distintos tamaños de bloque.</b> Cinco filas, de 1 byte a 64 KiB, con las llamadas que hacen falta, el reparto del tiempo y el total, a 200 ns por cruce y 0,1 ns por byte. Con 1 byte son 1.048.576 llamadas y 209,8 ms, casi todo cruzando (en rosa); con 4 KiB son 256 llamadas y 156 µs; con 64 KiB, 16 llamadas y 108 µs, y ya casi todo el tiempo (en verde) es copiar.</figcaption></figure><div class="lab" id="02-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Contador de cruces: byte por byte o por bloques, cuántas llamadas y cuánto tiempo cuesta cada opción</h3></div><p class="hint">Elige el tamaño de cada <code>write</code> y mira cuántas llamadas hacen falta para 1 MiB y qué parte del tiempo se va en cruzar la frontera. Sube el costo del cruce, como en un procesador con mitigaciones, y mira cuánto castiga a las llamadas pequeñas. Baja la cantidad de datos hasta que cruzar deje de importar.</p><style>
+[id="02-lab-2"] .so2b-barras{display:grid;gap:10px}
+[id="02-lab-2"] .so2b-fila{display:grid;grid-template-columns:minmax(90px,130px) 1fr minmax(84px,auto);gap:10px;align-items:center;font:500 .86rem var(--f-display)}
+[id="02-lab-2"] .so2b-pista{display:flex;height:26px;border-radius:6px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+[id="02-lab-2"] .so2b-pista i{display:block;height:100%;transition:width .25s}
+[id="02-lab-2"] .so2b-val{font:600 .86rem var(--f-mono);text-align:right;white-space:nowrap}
+[id="02-lab-2"] .so2b-leyenda{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 .78rem var(--f-display);color:var(--muted)}
+[id="02-lab-2"] .so2b-leyenda i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+@media (prefers-reduced-motion: reduce){[id="02-lab-2"] .so2b-pista i{transition:none}}
+</style>
+<div class="btns" role="group" aria-label="Maneras de escribir">
+  <button type="button" data-b="0">Byte por byte</button>
+  <button type="button" data-b="6">Línea de 64 bytes</button>
+  <button type="button" data-b="12">Búfer de 4 KiB</button>
+  <button type="button" data-b="16">Bloque de 64 KiB</button>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="s2l2-blq">Tamaño de cada llamada a write</label><output id="s2l2-blq-o"></output><input type="range" id="s2l2-blq" min="0" max="16" step="1" value="0"></div>
+  <div class="ctl"><label for="s2l2-cruce">Costo de cruzar la frontera (ida y vuelta)</label><output id="s2l2-cruce-o"></output><input type="range" id="s2l2-cruce" min="50" max="2000" step="50" value="200"></div>
+  <div class="ctl"><label for="s2l2-tam">Cantidad de datos por escribir</label><output id="s2l2-tam-o"></output><input type="range" id="s2l2-tam" min="10" max="30" step="1" value="20"></div>
+</div>
+<div class="so2b-barras" aria-hidden="true">
+  <div class="so2b-fila"><span>Tu elección</span><div class="so2b-pista"><i id="s2l2-c0" style="background:var(--c-apl)"></i><i id="s2l2-k0" style="background:var(--c-enl)"></i></div><span class="so2b-val" id="s2l2-v0"></span></div>
+  <div class="so2b-fila"><span>Bloque de 4 KiB</span><div class="so2b-pista"><i id="s2l2-c1" style="background:var(--c-apl)"></i><i id="s2l2-k1" style="background:var(--c-enl)"></i></div><span class="so2b-val" id="s2l2-v1"></span></div>
+</div>
+<div class="so2b-leyenda"><span><i style="background:var(--c-apl)"></i>cruzar la frontera</span><span><i style="background:var(--c-enl)"></i>copiar los bytes</span></div>
+<p class="hint">Supuestos: cada llamada cuesta lo que marca el deslizador por cruzar, más 0,1 ns por byte copiado (10 GB/s). Las dos barras miden el mismo tiempo total en escala distinta: cada una muestra su reparto entre cruzar y copiar.</p>
+<div class="readout texto" id="s2l2-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mide lo que cuesta cruzar la frontera en tu propio equipo</h3></div><p>Vas a escribir en el dispositivo nulo (el que descarta todo) 200.000 veces un byte y una vez 200.000 bytes. Es un script de Python, que corre igual en los tres sistemas: usa <code>os.write</code>, que llama a <code>write</code> casi sin intermediarios, y no toca ningún archivo. Guárdalo como <code>cruces.py</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import os, time</span>
+<span class="ln"></span>
+<span class="ln">N = 200_000</span>
+<span class="ln">fd = os.open(os.devnull, os.O_WRONLY)</span>
+<span class="ln"></span>
+<span class="ln">t0 = time.perf_counter()</span>
+<span class="ln">for _ in range(N):</span>
+<span class="ln">    os.write(fd, b"x")</span>
+<span class="ln">t1 = time.perf_counter()</span>
+<span class="ln">os.write(fd, b"x" * N)</span>
+<span class="ln">t2 = time.perf_counter()</span>
+<span class="ln"></span>
+<span class="ln">print(f"{N} llamadas de 1 byte: {t1 - t0:.4f} s ({(t1 - t0) / N * 1e9:.0f} ns por llamada)")</span>
+<span class="ln">print(f"1 llamada de {N} bytes:  {t2 - t1:.6f} s")</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps"><li><span>Ejecútalo con <code>python cruces.py</code> (en macOS y Linux, quizá <code>python3 cruces.py</code>).</span></li><li><span>Córrelo dos o tres veces y compara.</span></li></ol><p><b>Qué observar:</b> que cada llamada de 1 byte cuesta del orden de un microsegundo o más (en una máquina de prueba con Windows, unos 3 µs, porque Python añade su propio costo), y que escribir los mismos 200.000 bytes de una vez tarda miles de veces menos. Los números exactos cambian de equipo en equipo; la proporción no.</p></div></section>
+<section><h2>El sistema operativo de juguete gana su tabla de llamadas</h2><div class="prose"><p>El juguete tenía hasta ahora un cargador y una consola. Con lo de este capítulo gana su primera pieza: la <b>tabla de llamadas al sistema</b>, un arreglo de 20 entradas indexado por el número de <code>a7</code>, a la que apunta el despachador que <code>stvec</code> activa en cada trampa. La convención es la de arriba: número en <code>a7</code>, argumentos en <code>a0</code>–<code>a2</code>, <code>ecall</code>, resultado en <code>a0</code>. Un número fuera de la tabla devuelve -1.</p><p>Hoy solo están vivas las tres primeras entradas:</p><div class="tbl"><table><thead><tr><th>N.º</th><th>Llamada</th><th>Qué hace</th></tr></thead><tbody><tr><td>1</td><td><code>write(fd, búfer, n)</code></td><td>escribe <code>n</code> bytes en la consola; devuelve cuántos escribió</td></tr><tr><td>2</td><td><code>read(fd, búfer, n)</code></td><td>lee hasta <code>n</code> bytes del teclado; devuelve cuántos leyó</td></tr><tr><td>3</td><td><code>exit(código)</code></td><td>termina el proceso; no regresa</td></tr></tbody></table></div><p>Las otras diecisiete aparecen en su capítulo: <code>fork</code>, <code>exec</code>, <code>wait</code> y <code>getpid</code> en el 3; <code>hilo_crear</code> e <code>hilo_unir</code> en el 4; <code>yield</code> en el 5; los <i>futex</i> (<i>fast userspace mutex</i>, cerrojo rápido en espacio de usuario) en el 6; los semáforos en el 7; <code>sbrk</code> en el 9; <code>mmap</code> en el 10; <code>open</code> y <code>close</code> en el 11; <code>unshare</code> en el 13; <code>chmod</code> en el 14.</p></div><figure class="fig fig-esquema" id="02-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 360" style="min-width:700px" role="img" aria-label="Tabla de llamadas al sistema del sistema de juguete: veinte entradas numeradas, con el número en a7. Existen desde este capítulo write 1, read 2 y exit 3. Después aparecen fork 4, exec 5, wait 6 y getpid 7 en el capítulo 3; hilo_crear 8 e hilo_unir 9 en el 4; yield 10 en el 5; futex_esperar 11 y futex_despertar 12 en el 6; sem_esperar 13 y sem_senalar 14 en el 7; sbrk 15 en el 9; mmap 16 en el 10; open 17 y close 18 en el 11; unshare 19 en el 13 y chmod 20 en el 14. El resultado vuelve en a0, y un número fuera de la tabla devuelve menos 1." xmlns="http://www.w3.org/2000/svg">
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA TABLA DE LLAMADAS DEL JUGUETE: 20 ENTRADAS, 3 VIVAS HOY</text>
+<rect x="20" y="40" width="400" height="26" rx="6" class="c-enl"/>
+<text x="32" y="58" class="t t-s t-mono" text-anchor="start">a7 = 1</text>
+<text x="120" y="58" class="t t-s t-b t-mono" text-anchor="start">write</text>
+<text x="408" y="58" class="t t-xs t-m" text-anchor="end">capítulo 2</text>
+<rect x="20" y="70" width="400" height="26" rx="6" class="c-enl"/>
+<text x="32" y="88" class="t t-s t-mono" text-anchor="start">a7 = 2</text>
+<text x="120" y="88" class="t t-s t-b t-mono" text-anchor="start">read</text>
+<text x="408" y="88" class="t t-xs t-m" text-anchor="end">capítulo 2</text>
+<rect x="20" y="100" width="400" height="26" rx="6" class="c-enl"/>
+<text x="32" y="118" class="t t-s t-mono" text-anchor="start">a7 = 3</text>
+<text x="120" y="118" class="t t-s t-b t-mono" text-anchor="start">exit</text>
+<text x="408" y="118" class="t t-xs t-m" text-anchor="end">capítulo 2</text>
+<rect x="20" y="130" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="32" y="148" class="t t-s t-mono" text-anchor="start">a7 = 4</text>
+<text x="120" y="148" class="t t-s t-b t-mono" text-anchor="start">fork</text>
+<text x="408" y="148" class="t t-xs t-m" text-anchor="end">capítulo 3</text>
+<rect x="20" y="160" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="32" y="178" class="t t-s t-mono" text-anchor="start">a7 = 5</text>
+<text x="120" y="178" class="t t-s t-b t-mono" text-anchor="start">exec</text>
+<text x="408" y="178" class="t t-xs t-m" text-anchor="end">capítulo 3</text>
+<rect x="20" y="190" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="32" y="208" class="t t-s t-mono" text-anchor="start">a7 = 6</text>
+<text x="120" y="208" class="t t-s t-b t-mono" text-anchor="start">wait</text>
+<text x="408" y="208" class="t t-xs t-m" text-anchor="end">capítulo 3</text>
+<rect x="20" y="220" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="32" y="238" class="t t-s t-mono" text-anchor="start">a7 = 7</text>
+<text x="120" y="238" class="t t-s t-b t-mono" text-anchor="start">getpid</text>
+<text x="408" y="238" class="t t-xs t-m" text-anchor="end">capítulo 3</text>
+<rect x="20" y="250" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="32" y="268" class="t t-s t-mono" text-anchor="start">a7 = 8</text>
+<text x="120" y="268" class="t t-s t-b t-mono" text-anchor="start">hilo_crear</text>
+<text x="408" y="268" class="t t-xs t-m" text-anchor="end">capítulo 4</text>
+<rect x="20" y="280" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="32" y="298" class="t t-s t-mono" text-anchor="start">a7 = 9</text>
+<text x="120" y="298" class="t t-s t-b t-mono" text-anchor="start">hilo_unir</text>
+<text x="408" y="298" class="t t-xs t-m" text-anchor="end">capítulo 4</text>
+<rect x="20" y="310" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="32" y="328" class="t t-s t-mono" text-anchor="start">a7 = 10</text>
+<text x="120" y="328" class="t t-s t-b t-mono" text-anchor="start">yield</text>
+<text x="408" y="328" class="t t-xs t-m" text-anchor="end">capítulo 5</text>
+<rect x="440" y="40" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="58" class="t t-s t-mono" text-anchor="start">a7 = 11</text>
+<text x="540" y="58" class="t t-s t-b t-mono" text-anchor="start">futex_esperar</text>
+<text x="828" y="58" class="t t-xs t-m" text-anchor="end">capítulo 6</text>
+<rect x="440" y="70" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="88" class="t t-s t-mono" text-anchor="start">a7 = 12</text>
+<text x="540" y="88" class="t t-s t-b t-mono" text-anchor="start">futex_despertar</text>
+<text x="828" y="88" class="t t-xs t-m" text-anchor="end">capítulo 6</text>
+<rect x="440" y="100" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="118" class="t t-s t-mono" text-anchor="start">a7 = 13</text>
+<text x="540" y="118" class="t t-s t-b t-mono" text-anchor="start">sem_esperar</text>
+<text x="828" y="118" class="t t-xs t-m" text-anchor="end">capítulo 7</text>
+<rect x="440" y="130" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="148" class="t t-s t-mono" text-anchor="start">a7 = 14</text>
+<text x="540" y="148" class="t t-s t-b t-mono" text-anchor="start">sem_senalar</text>
+<text x="828" y="148" class="t t-xs t-m" text-anchor="end">capítulo 7</text>
+<rect x="440" y="160" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="178" class="t t-s t-mono" text-anchor="start">a7 = 15</text>
+<text x="540" y="178" class="t t-s t-b t-mono" text-anchor="start">sbrk</text>
+<text x="828" y="178" class="t t-xs t-m" text-anchor="end">capítulo 9</text>
+<rect x="440" y="190" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="208" class="t t-s t-mono" text-anchor="start">a7 = 16</text>
+<text x="540" y="208" class="t t-s t-b t-mono" text-anchor="start">mmap</text>
+<text x="828" y="208" class="t t-xs t-m" text-anchor="end">capítulo 10</text>
+<rect x="440" y="220" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="238" class="t t-s t-mono" text-anchor="start">a7 = 17</text>
+<text x="540" y="238" class="t t-s t-b t-mono" text-anchor="start">open</text>
+<text x="828" y="238" class="t t-xs t-m" text-anchor="end">capítulo 11</text>
+<rect x="440" y="250" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="268" class="t t-s t-mono" text-anchor="start">a7 = 18</text>
+<text x="540" y="268" class="t t-s t-b t-mono" text-anchor="start">close</text>
+<text x="828" y="268" class="t t-xs t-m" text-anchor="end">capítulo 11</text>
+<rect x="440" y="280" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="298" class="t t-s t-mono" text-anchor="start">a7 = 19</text>
+<text x="540" y="298" class="t t-s t-b t-mono" text-anchor="start">unshare</text>
+<text x="828" y="298" class="t t-xs t-m" text-anchor="end">capítulo 13</text>
+<rect x="440" y="310" width="400" height="26" rx="6" class="caja apagado"/>
+<text x="452" y="328" class="t t-s t-mono" text-anchor="start">a7 = 20</text>
+<text x="540" y="328" class="t t-s t-b t-mono" text-anchor="start">chmod</text>
+<text x="828" y="328" class="t t-xs t-m" text-anchor="end">capítulo 14</text>
+<text x="430" y="352" class="t t-xs t-m" text-anchor="middle">Entrada: número en a7, argumentos en a0–a2, ecall. Salida: resultado en a0; un número fuera de la tabla devuelve -1.</text>
+</svg></div><figcaption><b>La tabla de llamadas del juguete.</b> Veinte filas numeradas con el valor de <code>a7</code>, el nombre de la llamada y el capítulo en que aparece. Las tres primeras (<code>write</code> 1, <code>read</code> 2 y <code>exit</code> 3) están en verde porque existen desde este capítulo; el resto está atenuado hasta su capítulo. Abajo, la convención: argumentos en <code>a0</code>–<code>a2</code>, resultado en <code>a0</code> y -1 para un número fuera de la tabla.</figcaption></figure><div class="prose"><p>Con esto, la consola del capítulo anterior deja de usar las rutinas provisionales del núcleo y pide el teclado y la pantalla con llamadas formales, <code>read</code> y <code>write</code>: cuando lanza <code>lista</code>, el programa de la lista de Arquitectura, y este termina con <code>exit(25)</code>, el 25 es un código que viaja por una llamada al sistema, igual que cualquier otro dato que cruce la frontera. Para comparar, en Linux x86-64 <code>read</code> es 0, <code>write</code> 1, <code>open</code> 2, <code>close</code> 3, <code>getpid</code> 39, <code>clone</code> 56, <code>fork</code> 57, <code>execve</code> 59, <code>exit</code> 60 y <code>wait4</code> 61; en Linux RISC-V, <code>read</code> es 63, <code>write</code> 64 y <code>exit</code> 93. Cada núcleo numera como quiere, y por eso la biblioteca existe.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH (<i>Fiber To The Home</i>, fibra hasta el hogar) de la región tenía un servicio que escribía una línea de registro por cada evento recibido, con 1 byte por llamada a <code>write</code> y el registro en un disco compartido. Con muchos eventos por segundo, el proceso pasaba casi todo su tiempo en el núcleo, aunque el trabajo útil era mínimo. La solución no fue un servidor más grande: fue acumular las líneas en un búfer de unos kilobytes y escribirlas en bloques, que bajó las llamadas por órdenes de magnitud. Es la misma lección del laboratorio, a escala de producción: el costo no está en lo que el programa hace, sino en cuántas veces cruza.</p></div><div class="ml"><b>En la práctica</b><p><b><code>strace</code> y <code>perf trace</code> como lupas.</b> Cuando un programa en producción «se queda pegado», lo primero que mira un ingeniero es en qué llamada al sistema está: <code>strace -p &lt;pid&gt;</code> en Linux imprime la última llamada, y si es <code>read</code> sobre un descriptor de red, el programa espera datos; si es <code>futex</code>, espera a otro hilo; si es <code>write</code>, espera al disco o a un lector lento. Con <code>strace -c</code> se ve el resumen, y con <code>perf trace</code> o <code>bpftrace</code> el mismo análisis con mucho menos costo, porque no detienen el proceso en cada llamada. En Windows, Process Monitor y ETW (<i>Event Tracing for Windows</i>, seguimiento de eventos de Windows) hacen lo mismo. Es la herramienta más rápida para saber qué está pidiéndole un programa al sistema.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Todo lo que un programa hace fuera de su propia memoria pasa por el núcleo, y la única puerta hacia arriba es una <b>trampa</b> que salta a una dirección que el núcleo eligió. La <b>llamada al sistema</b> es la trampa voluntaria: un <b>número en <code>a7</code></b>, unos argumentos en <code>a0</code>–<code>a2</code>, la instrucción <code>ecall</code>, un despachador que consulta la <b>tabla de llamadas</b>, y un <b><code>sret</code></b> que baja de vuelta con el resultado en <code>a0</code> y <code>sepc</code> avanzado 4. La biblioteca estándar esconde el cruce y lo abarata con <b>búferes</b>; el contrato visible es <b>POSIX</b> o <b>Win32</b>, no el número. Y cada cruce tiene un precio, de modo que casi toda la ingeniería del rendimiento consiste en <b>cruzar menos veces</b>: búferes, <code>writev</code>, el vDSO e <code>io_uring</code>.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué un programa en modo U no puede ejecutar una instrucción que lo ponga en modo S?</summary><p>Porque la única manera de subir es una trampa, que salta a una dirección que el núcleo eligió de antemano (<code>stvec</code>); no existe una instrucción de «subir de modo» que el modo U pueda usar, y las de regreso (<code>sret</code>) provocan una excepción si no se ejecutan en el modo correcto.</p></details><details><summary>¿En qué se parecen y en qué se diferencian una llamada al sistema, una excepción y una interrupción?</summary><p>Las tres terminan en una trampa y en el despachador del núcleo. La llamada y la excepción son síncronas (las causa la instrucción en curso), la llamada es voluntaria y la excepción un error; la interrupción es asíncrona (viene de un dispositivo o del reloj) y no tiene que ver con la instrucción en curso.</p></details><details><summary>¿Por qué el núcleo suma 4 a <code>sepc</code> antes de ejecutar <code>sret</code> en una llamada al sistema?</summary><p>Porque <code>sepc</code> apunta al propio <code>ecall</code>, que ya se ejecutó; sin la suma, <code>sret</code> volvería al <code>ecall</code> y el programa repetiría la llamada sin fin.</p></details><details><summary>Un programa imprime «listo» y enseguida se cuelga, pero el texto no aparece en una tubería. ¿Por qué?</summary><p>Porque con una tubería o un archivo <code>stdout</code> tiene búfer completo: el texto sigue en la memoria de la biblioteca y no ha llegado al núcleo con <code>write</code>. En una terminal habría salido al llegar el salto de línea.</p></details><details><summary>¿Por qué <code>clock_gettime</code> casi no aparece en <code>strace</code>?</summary><p>Porque en Linux se resuelve en el vDSO, una página que el núcleo mapea en cada proceso: la biblioteca lee la hora ahí, sin ejecutar <code>syscall</code> ni cruzar la frontera.</p></details><details><summary>Con 200 ns por cruce y 0,1 ns por byte, ¿cuántas llamadas y cuánto tiempo cuesta escribir 1 MiB en bloques de 4 KiB?</summary><p>256 llamadas y unos 156 µs (256 × 200 ns de cruces más 1.048.576 × 0,1 ns de copia); el mismo MiB byte por byte son 1.048.576 llamadas y unos 210 ms.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué son Meltdown y Spectre y qué parte del funcionamiento del procesador explotan?<small>Pista: busca «Meltdown Spectre speculative execution side channel».</small></li><li>¿Qué es <code>seccomp</code> y cómo limita las llamadas que puede hacer un proceso?<small>Pista: busca «seccomp-bpf filter system calls».</small></li><li>¿Qué es el formato ELF (<i>Executable and Linkable Format</i>) y cómo sabe el cargador dónde empieza un programa?<small>Pista: busca «ELF header entry point».</small></li><li>¿Qué es la tabla de servicios del sistema (SSDT, <i>System Service Dispatch Table</i>) de Windows y cómo hace el núcleo para que <code>ntdll.dll</code> y él coincidan en los números de cada versión?<small>Pista: busca «Windows system service dispatch table SSDT ntdll».</small></li><li>¿Qué es WSL y cómo hace que un programa de Linux funcione en Windows?<small>Pista: busca «WSL 1 WSL 2 system call translation».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-mechanisms.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Limited Direct Execution» <small>modo usuario y núcleo, trampas y llamadas al sistema desde el sistema operativo, en inglés</small></a><a class="vid" href="https://pdos.csail.mit.edu/6.828/2023/xv6/book-riscv-rev3.pdf" target="_blank" rel="noopener">xv6: a simple, Unix-like teaching operating system (RISC-V) <small>el capítulo 4, <i>Traps and system calls</i>, sigue una llamada real en un núcleo pequeño, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man2/syscall.2.html" target="_blank" rel="noopener">Linux manual: <code>syscall(2)</code> <small>la convención de registros de cada arquitectura, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man7/vdso.7.html" target="_blank" rel="noopener">Linux manual: <code>vdso(7)</code> <small>qué llamadas se resuelven sin cruzar, en inglés</small></a><a class="vid" href="https://pubs.opengroup.org/onlinepubs/9699919799/" target="_blank" rel="noopener">POSIX.1-2017 (The Open Group) <small>el contrato de la familia Unix, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/windows/win32/fileio/creating-and-opening-files" target="_blank" rel="noopener">Windows: crear y abrir archivos con <code>CreateFile</code> <small>el contrato de Win32 para archivos</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="02-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const hx=(n,d)=>'0x'+n.toString(16).toUpperCase().padStart(d||4,'0');
+const LL={
+ write:{n:1,a0:1,a1:0x1000,a2:5,nom:'write',res:5,serv:'sys_write copia los 5 bytes «hola↵» desde la memoria del programa al registro de salida de la consola.',con:'hola'},
+ read:{n:2,a0:0,a1:0x1010,a2:1,nom:'read',res:1,serv:'sys_read lee el registro DATO del teclado (0x1000_0004): la tecla «A», 0x41, y la copia a 0x1010 del programa. Leer DATO apaga LISTO.',con:''},
+ exit:{n:3,a0:25,a1:0,a2:0,nom:'exit',res:null,serv:'sys_exit marca el proceso como terminado con el código 25 y libera su memoria. No hay regreso: el programa ya no existe.',con:''},
+ mala:{n:99,a0:0,a1:0,a2:0,nom:'?',res:-1,serv:'La tabla solo tiene entradas del 1 al 20, y hoy solo viven la 1, la 2 y la 3. El despachador no llama a nadie.',con:''}
+};
+let paso=0;
+function pasos(c){
+ const L=LL[c],P=['Programa en modo U: carga a7='+L.n+' y los argumentos en a0, a1 y a2.','El programa ejecuta ecall (0x0040): una trampa a propósito.','Hardware, en un solo paso: sepc=0x0040, scause=8 (ecall desde U), SPP=U, modo S, pc=stvec.','Núcleo: guarda los registros del programa y lee scause: 8 es una llamada al sistema.','Despachador: mira a7='+L.n+' en la tabla de llamadas.'];
+ P.push(c==='mala'?'Entrada inexistente: el despachador deja a0=-1 sin llamar a nadie.':'Servicio '+L.nom+': '+(c==='exit'?'termina el proceso.':'lo ejecuta el núcleo.'));
+ if(c!=='exit'){P.push('Núcleo: pone el resultado en a0 y suma 4 a sepc (0x0044).');P.push('sret: vuelve al modo U, a la instrucción siguiente al ecall.');}
+ return P;
+}
+function estado(c,k){
+ const L=LL[c];
+ const e={modo:'U',pc:0x40,a7:'?',a0:'?',a1:'?',a2:'?',sepc:'—',scause:'—',con:'',carril:[]};
+ if(k>=1){e.a7=L.n;e.a0=L.a0;e.a1=L.a1;e.a2=L.a2;}
+ if(k>=2){e.pc=0x40;}
+ if(k>=3){e.modo='S';e.sepc=0x40;e.scause=8;e.pc='stvec';}
+ if(k>=6&&c==='write')e.con=L.con;
+ if(k>=6&&c==='read'){e.a1=0x1010;}
+ if(k>=7&&c!=='exit'){e.a0=L.res;e.sepc=0x44;}
+ if(k>=6&&c==='mala'){e.a0=-1;}
+ if(k>=8&&c!=='exit'){e.modo='U';e.pc=0x44;}
+ if(c==='exit'&&k>=6){e.pc='—';}
+ return e;
+}
+const fichas=(c)=>{const L=LL[c];const t=pasos(c);return t.map((x,i)=>({txt:['carga a7','ecall','trampa','guarda regs','tabla['+L.n+']',c==='mala'?'a0 = -1':L.nom,'a0, sepc+4','sret'][i],s:i>=2&&i<=6}));};
+function pinta(){
+ const c=$('#s2l1-call').value,t=pasos(c),n=t.length;
+ const e=estado(c,paso);
+ ['modo','pc','a7','a0','a1','a2','sepc','scause'].forEach(id=>{const b=$('#s2l1-r-'+id);let v=e[id];b.textContent=(typeof v==='number'&&(id==='pc'||id==='sepc'||id==='a1'))?hx(v):String(v);
+   const p=estado(c,Math.max(0,paso-1))[id];b.classList.toggle('cambio',paso>0&&p!==v);});
+ $('#s2l1-con').textContent=e.con?'> '+e.con:'';
+ const F=fichas(c);const cs=$('#s2l1-cs'),cu=$('#s2l1-cu');cs.innerHTML='';cu.innerHTML='';
+ F.slice(0,Math.min(paso,n)).forEach((f,i)=>{const d=document.createElement('span');d.className='so2a-ficha'+(i===paso-1?' hoy':'')+(c==='mala'&&i===5?' mal':'');d.textContent=f.txt;(f.s?cs:cu).appendChild(d);});
+ const ol=$('#s2l1-lista');ol.innerHTML='';
+ t.forEach((x,i)=>{const li=document.createElement('li');li.textContent=x;li.className=i===paso-1?'hoy':(i>=paso?'no':'');ol.appendChild(li);});
+ let m;
+ if(paso===0)m='Elige una llamada y pulsa «Paso siguiente». Compara las cuatro: tres existen y una no.';
+ else if(paso===n)m=c==='exit'?'El programa no vuelve: el núcleo lo terminó. Es la única de las tres que no regresa.':(c==='mala'?'El programa recibe a0=-1 y sigue en la instrucción siguiente. El error se avisa con un valor de retorno, no con un choque.':'De vuelta en modo U, en 0x0044, con el resultado en a0. Si el núcleo no hubiera sumado 4, el programa repetiría el ecall sin fin.');
+ else if(paso===6)m=LL[c].serv;
+ else m=t[paso-1];
+ $('#s2l1-out').innerHTML='<span>'+m+'</span>';
+ $('#s2l1-paso').disabled=paso>=n;
+}
+$('#s2l1-paso').addEventListener('click',()=>{paso++;pinta();});
+$('#s2l1-cero').addEventListener('click',()=>{paso=0;pinta();});
+$('#s2l1-call').addEventListener('change',()=>{paso=0;pinta();});
+pinta();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="02-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const COPIA=0.1;
+function nf(x,d){const s=x.toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function tiempo(ns){return ns>=1e9?nf(ns/1e9,2)+' s':ns>=1e6?nf(ns/1e6,1)+' ms':ns>=1e3?nf(ns/1e3,0)+' µs':nf(ns,0)+' ns';}
+function bytes(b){return b>=1073741824?nf(b/1073741824,0)+' GiB':b>=1048576?nf(b/1048576,0)+' MiB':b>=1024?nf(b/1024,0)+' KiB':nf(b,0)+(b===1?' byte':' bytes');}
+function calc(){
+  const blq=Math.pow(2,+$('#s2l2-blq').value),cruce=+$('#s2l2-cruce').value,N=Math.pow(2,+$('#s2l2-tam').value);
+  $('#s2l2-blq-o').textContent=bytes(blq);$('#s2l2-cruce-o').textContent=cruce+' ns';$('#s2l2-tam-o').textContent=bytes(N);
+  const f=b=>{const ll=Math.ceil(N/b);const c=ll*cruce,k=N*COPIA;return {ll:ll,c:c,k:k,t:c+k};};
+  const A=f(blq),B=f(4096);
+  [[A,0],[B,1]].forEach(([r,i])=>{const pc=100*r.c/r.t;$('#s2l2-c'+i).style.width=pc+'%';$('#s2l2-k'+i).style.width=(100-pc)+'%';$('#s2l2-v'+i).textContent=tiempo(r.t);});
+  const pc=100*A.c/A.t;
+  let m='Con llamadas de '+bytes(blq)+' hacen falta <b>'+nf(A.ll,0)+' llamadas</b> y <b>'+tiempo(A.t)+'</b>; el '+nf(pc,0)+' % se va en cruzar la frontera. ';
+  if(A.t>1.5*B.t)m+='Con bloques de 4 KiB serían '+nf(B.ll,0)+' llamadas y '+tiempo(B.t)+': <b>'+nf(A.t/B.t,1)+' veces menos</b>. ';
+  else if(A.t<0.67*B.t)m+='Aquí el bloque de 4 KiB sería peor, porque con pocos datos ni siquiera se llena. ';
+  else m+='Es casi lo mismo que con bloques de 4 KiB: ya cruzas pocas veces. ';
+  if(pc<5)m+='Cruzar ya casi no pesa: el tiempo es copiar. Agrandar más el bloque no ayuda. ';
+  m+='Sube el costo del cruce (por ejemplo con las mitigaciones contra Spectre) y mira cuánto más castiga a las llamadas pequeñas.';
+  $('#s2l2-out').innerHTML='<span>'+m+'</span>';
+  raiz.querySelectorAll('[data-b]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.b===+$('#s2l2-blq').value)));
+}
+raiz.querySelectorAll('[data-b]').forEach(b=>b.addEventListener('click',()=>{$('#s2l2-blq').value=b.dataset.b;calc();}));
+['#s2l2-blq','#s2l2-cruce','#s2l2-tam'].forEach(id=>$(id).addEventListener('input',calc));
+calc();
+})();
+</script>
+</body>
+</html>

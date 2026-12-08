@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Planificación · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="planificacion">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 05 DE 14</span><h1>Planificación de la CPU</h1><p class="lede">Tu equipo tiene decenas de procesos y unos pocos núcleos. Cada pocos milisegundos el núcleo decide quién corre ahora, y esa decisión lo cambia todo: si el cursor responde al instante, si un cálculo largo termina hoy o mañana, si alguien se queda esperando para siempre. Este capítulo reparte cinco procesos de juguete con seis políticas distintas y mide quién gana y quién pierde en cada una.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Qué se mide: tiempo de retorno, de espera, de respuesta, rendimiento y equidad</h2><div class="prose"><p>Hasta el capítulo anterior, cada proceso o hilo parecía tener un procesador para él solo. No es así: hay muchos más hilos listos que núcleos. Cuando uno termina su turno, otro tiene que ocupar su lugar, y quien lo decide es el <b>planificador</b> (<i>scheduler</i>), la parte del núcleo que elige, de entre los procesos <b>listos</b> (<i>ready</i>), cuál usa la CPU (<i>Central Processing Unit</i>, unidad central de procesamiento). Ya viste en el <a href="03-procesos.html">capítulo 3</a> que un proceso listo espera en una cola; aquí se decide en qué orden sale de ella.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la caja única de una tienda pequeña. Quien atiende tiene que decidir a quién cobra primero: ¿a quien llegó antes?, ¿a quien lleva una sola barra de pan?, ¿a quien tiene prisa? Cualquier regla que elija favorece a alguien y hace esperar a otro. Un planificador es esa regla, repetida mil veces por segundo, sin poder preguntarle a nadie.</p></div><div class="prose"><p>Para comparar reglas hacen falta medidas. Un proceso alterna <b>ráfagas de CPU</b> (<i>CPU bursts</i>), en las que calcula, con esperas de <b>E/S</b> (<i>I/O</i>, entrada y salida), en las que no usa el procesador. Para simplificar, en este capítulo cada proceso es una sola ráfaga: llega, usa la CPU un tiempo fijo y termina. Con eso se definen las cinco medidas del capítulo:</p><ul><li><b>Tiempo de retorno</b> (<i>turnaround time</i>): desde que el proceso llega hasta que termina. Es lo que siente quien lanzó un trabajo largo.</li><li><b>Tiempo de espera</b> (<i>waiting time</i>): el tiempo que pasó listo sin correr. Es el retorno menos la ráfaga.</li><li><b>Tiempo de respuesta</b> (<i>response time</i>): desde que llega hasta la primera vez que corre. Es lo que siente quien teclea y espera ver una letra.</li><li><b>Rendimiento</b> (<i>throughput</i>): cuántos procesos terminan por unidad de tiempo.</li><li><b>Equidad</b> (<i>fairness</i>): que nadie se quede esperando mucho más de lo que le toca, y que nadie se muera de hambre.</li></ul><p>Ninguna política gana en todo. Y eso se ve mejor con números, así que el capítulo usa una sola carga, la misma para todas las políticas. Son cinco procesos de juguete, con tiempos en milisegundos (ms) y la prioridad 1 como la más alta:</p><div class="tbl"><table><thead><tr><th>Proceso</th><th>Llega en</th><th>Ráfaga</th><th>Prioridad</th></tr></thead><tbody><tr><td>A</td><td>0</td><td>8</td><td>3</td></tr><tr><td>B</td><td>1</td><td>4</td><td>1</td></tr><tr><td>C</td><td>2</td><td>9</td><td>4</td></tr><tr><td>D</td><td>3</td><td>5</td><td>2</td></tr><tr><td>E</td><td>4</td><td>2</td><td>5</td></tr></tbody></table></div><p>En total son 28 ms de trabajo: si la CPU nunca se queda ociosa, el último proceso termina en el milisegundo 28 con cualquier política. Lo que cambia es el orden, y el orden reparte la espera. El <b>diagrama de Gantt</b> (<i>Gantt chart</i>) es una barra de tiempo en la que cada tramo muestra quién usó la CPU: es la figura de todo el capítulo.</p></div></section>
+<section><h2>FCFS y el efecto convoy</h2><div class="prose"><p>La regla más simple es <b>FCFS</b> (<i>First-Come, First-Served</i>, primero en llegar, primero en ser atendido): una cola, sin expropiar. El que llega espera su turno y, cuando corre, corre hasta terminar.</p></div><figure class="fig fig-comparacion" id="05-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="Tres diagramas de Gantt de la misma carga de cinco procesos, A a E, en milisegundos. FCFS: A de 0 a 8, B de 8 a 12, C de 12 a 21, D de 21 a 26 y E de 26 a 28, con retorno promedio 17,0, espera 11,4 y respuesta 11,4. SJF: A de 0 a 8, E de 8 a 10, B de 10 a 14, D de 14 a 19 y C de 19 a 28, con retorno 13,8, espera 8,2 y respuesta 8,2. SRTF: A de 0 a 1, B de 1 a 5, E de 5 a 7, D de 7 a 12, A de 12 a 19 y C de 19 a 28, con retorno 12,2, espera 6,6 y respuesta 4,4." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s051-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s051-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s051-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s051-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s051-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s051-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">LA MISMA CARGA, TRES POLÍTICAS: QUIÉN CORRE EN CADA MILISEGUNDO</text>
+<text x="20.0" y="56.0" class="t t-xs t-b t-m" text-anchor="start">CARGA</text>
+<rect x="200.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-apl"/>
+<text x="259.0" y="59.0" class="t t-xs" text-anchor="middle">A: llega 0, ráfaga 8, p3</text>
+<rect x="328.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-red"/>
+<text x="387.0" y="59.0" class="t t-xs" text-anchor="middle">B: llega 1, ráfaga 4, p1</text>
+<rect x="456.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-enl"/>
+<text x="515.0" y="59.0" class="t t-xs" text-anchor="middle">C: llega 2, ráfaga 9, p4</text>
+<rect x="584.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-fis"/>
+<text x="643.0" y="59.0" class="t t-xs" text-anchor="middle">D: llega 3, ráfaga 5, p2</text>
+<rect x="712.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-tra"/>
+<text x="771.0" y="59.0" class="t t-xs" text-anchor="middle">E: llega 4, ráfaga 2, p5</text>
+<text x="20.0" y="101.0" class="t t-b" text-anchor="start">FCFS</text>
+<text x="20.0" y="117.0" class="t t-xs t-m" text-anchor="start">sin expropiar</text>
+<rect x="200.0" y="84.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="84.0" width="176.0" height="26.0" rx="2" class="c-apl"/>
+<text x="288.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="376.0" y="84.0" width="88.0" height="26.0" rx="2" class="c-red"/>
+<text x="420.0" y="101.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="464.0" y="84.0" width="198.0" height="26.0" rx="2" class="c-enl"/>
+<text x="563.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="662.0" y="84.0" width="110.0" height="26.0" rx="2" class="c-fis"/>
+<text x="717.0" y="101.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="772.0" y="84.0" width="44.0" height="26.0" rx="2" class="c-tra"/>
+<text x="794.0" y="101.0" class="t t-s t-b" text-anchor="middle">E</text>
+<line x1="200.0" y1="110.0" x2="200.0" y2="114.0" class="ln"/>
+<text x="200.0" y="125.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="110.0" x2="288.0" y2="114.0" class="ln"/>
+<text x="288.0" y="125.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="110.0" x2="376.0" y2="114.0" class="ln"/>
+<text x="376.0" y="125.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="110.0" x2="464.0" y2="114.0" class="ln"/>
+<text x="464.0" y="125.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="110.0" x2="552.0" y2="114.0" class="ln"/>
+<text x="552.0" y="125.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="110.0" x2="640.0" y2="114.0" class="ln"/>
+<text x="640.0" y="125.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="110.0" x2="728.0" y2="114.0" class="ln"/>
+<text x="728.0" y="125.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="110.0" x2="816.0" y2="114.0" class="ln"/>
+<text x="816.0" y="125.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="150.0" class="t t-s t-mono" text-anchor="start">retorno 17,0 ms   ·   espera 11,4 ms   ·   respuesta 11,4 ms</text>
+<text x="20.0" y="191.0" class="t t-b" text-anchor="start">SJF</text>
+<text x="20.0" y="207.0" class="t t-xs t-m" text-anchor="start">el más corto, sin expropiar</text>
+<rect x="200.0" y="174.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="174.0" width="176.0" height="26.0" rx="2" class="c-apl"/>
+<text x="288.0" y="191.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="376.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-tra"/>
+<text x="398.0" y="191.0" class="t t-s t-b" text-anchor="middle">E</text>
+<rect x="420.0" y="174.0" width="88.0" height="26.0" rx="2" class="c-red"/>
+<text x="464.0" y="191.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="508.0" y="174.0" width="110.0" height="26.0" rx="2" class="c-fis"/>
+<text x="563.0" y="191.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="618.0" y="174.0" width="198.0" height="26.0" rx="2" class="c-enl"/>
+<text x="717.0" y="191.0" class="t t-s t-b" text-anchor="middle">C</text>
+<line x1="200.0" y1="200.0" x2="200.0" y2="204.0" class="ln"/>
+<text x="200.0" y="215.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="200.0" x2="288.0" y2="204.0" class="ln"/>
+<text x="288.0" y="215.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="200.0" x2="376.0" y2="204.0" class="ln"/>
+<text x="376.0" y="215.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="200.0" x2="464.0" y2="204.0" class="ln"/>
+<text x="464.0" y="215.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="200.0" x2="552.0" y2="204.0" class="ln"/>
+<text x="552.0" y="215.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="200.0" x2="640.0" y2="204.0" class="ln"/>
+<text x="640.0" y="215.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="200.0" x2="728.0" y2="204.0" class="ln"/>
+<text x="728.0" y="215.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="200.0" x2="816.0" y2="204.0" class="ln"/>
+<text x="816.0" y="215.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="240.0" class="t t-s t-mono" text-anchor="start">retorno 13,8 ms   ·   espera 8,2 ms   ·   respuesta 8,2 ms</text>
+<text x="20.0" y="281.0" class="t t-b" text-anchor="start">SRTF</text>
+<text x="20.0" y="297.0" class="t t-xs t-m" text-anchor="start">el que menos le falta</text>
+<rect x="200.0" y="264.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="264.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="211.0" y="281.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="222.0" y="264.0" width="88.0" height="26.0" rx="2" class="c-red"/>
+<text x="266.0" y="281.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="310.0" y="264.0" width="44.0" height="26.0" rx="2" class="c-tra"/>
+<text x="332.0" y="281.0" class="t t-s t-b" text-anchor="middle">E</text>
+<rect x="354.0" y="264.0" width="110.0" height="26.0" rx="2" class="c-fis"/>
+<text x="409.0" y="281.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="464.0" y="264.0" width="154.0" height="26.0" rx="2" class="c-apl"/>
+<text x="541.0" y="281.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="618.0" y="264.0" width="198.0" height="26.0" rx="2" class="c-enl"/>
+<text x="717.0" y="281.0" class="t t-s t-b" text-anchor="middle">C</text>
+<line x1="200.0" y1="290.0" x2="200.0" y2="294.0" class="ln"/>
+<text x="200.0" y="305.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="290.0" x2="288.0" y2="294.0" class="ln"/>
+<text x="288.0" y="305.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="290.0" x2="376.0" y2="294.0" class="ln"/>
+<text x="376.0" y="305.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="290.0" x2="464.0" y2="294.0" class="ln"/>
+<text x="464.0" y="305.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="290.0" x2="552.0" y2="294.0" class="ln"/>
+<text x="552.0" y="305.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="290.0" x2="640.0" y2="294.0" class="ln"/>
+<text x="640.0" y="305.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="290.0" x2="728.0" y2="294.0" class="ln"/>
+<text x="728.0" y="305.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="290.0" x2="816.0" y2="294.0" class="ln"/>
+<text x="816.0" y="305.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="330.0" class="t t-s t-mono" text-anchor="start">retorno 12,2 ms   ·   espera 6,6 ms   ·   respuesta 4,4 ms</text>
+<text x="840.0" y="372.0" class="t t-xs t-m" text-anchor="end">tiempo en ms</text>
+</svg></div><figcaption><b>La misma carga, tres políticas.</b> Arriba, los cinco procesos con su llegada, su ráfaga y su prioridad. Debajo, tres diagramas de Gantt con el mismo eje de tiempo, de 0 a 28 ms: FCFS (A, B, C, D, E en el orden de llegada), SJF (A, E, B, D, C) y SRTF (A parte en el milisegundo 1 y reanuda en el 12). Bajo cada barra están los tres promedios: retorno, espera y respuesta.</figcaption></figure><div class="prose"><p>Con la carga del capítulo, FCFS da A de 0 a 8, B de 8 a 12, C de 12 a 21, D de 21 a 26 y E de 26 a 28. Los promedios son de 17,0 ms de retorno, 11,4 ms de espera y 11,4 ms de respuesta (en FCFS, un proceso espera lo mismo que tarda en responder, porque cuando empieza ya no se detiene). Es justa en el orden de llegada, simple de programar y mala si hay una ráfaga larga delante.</p><p>Esa es la trampa del <b>efecto convoy</b> (<i>convoy effect</i>): un proceso largo que ocupa la CPU hace esperar a una fila de procesos cortos, como un camión lento en una carretera de un carril. Si en lugar de A de 8 ms, el primero en llegar fuera de 24 ms y los otros cuatro, de 2, 2, 1 y 3 ms, FCFS daría una espera promedio de 19,4 ms entre los cinco, mientras que SRTF la deja en 2,4 ms.</p></div><div class="lab" id="05-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Simulador de planificación: carga procesos con su llegada y su ráfaga, elige el algoritmo y mira el diagrama de Gantt y los tiempos promedio</h3></div><p class="hint">Elige FCFS y la carga A–E: debes ver los promedios de 17,0, 11,4 y 11,4 ms. Cambia la ráfaga de A de 8 a 30 y mira cómo crece la espera de todos. Pulsa «Probar el efecto convoy» y compara FCFS con SRTF. Después edita llegadas, ráfagas y prioridades a tu gusto: el simulador te dice cuál política gana en espera y cuál en respuesta.</p><style>
+[id="05-lab-1"] .so5a-tabla{width:100%;border-collapse:collapse;font:500 .86rem var(--f-mono)}
+[id="05-lab-1"] .so5a-tabla{min-width:520px}
+[id="05-lab-1"] .so5a-tabla th,[id="05-lab-1"] .so5a-tabla td{padding:4px 6px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+[id="05-lab-1"] .so5a-tabla input{width:3.6em;font:600 .86rem var(--f-mono);padding:3px 4px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);text-align:center}
+[id="05-lab-1"] .so5a-tabla tr.prom td{font-weight:700;color:var(--accent);border-bottom:0}
+[id="05-lab-1"] .so5a-ch{display:inline-block;min-width:1.6em;padding:1px 6px;border-radius:5px;font-weight:700;border:1.5px solid}
+[id="05-lab-1"] .so5a-gantt{position:relative;height:38px;border:1px solid var(--line);border-radius:6px;background:var(--paper);margin-top:4px;overflow:hidden}
+[id="05-lab-1"] .so5a-gantt span{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font:700 .8rem var(--f-mono);border-right:1px solid var(--card);border-style:solid;border-width:0 1px 0 0;overflow:hidden}
+[id="05-lab-1"] .so5a-esc{position:relative;height:18px;font:500 .72rem var(--f-mono);color:var(--muted)}
+[id="05-lab-1"] .so5a-esc i{position:absolute;top:0;transform:translateX(-50%);font-style:normal}
+[id="05-lab-1"] .so5a-ca{background:var(--c-apl-s);color:var(--c-apl);border-color:var(--c-apl)}
+[id="05-lab-1"] .so5a-cb{background:var(--c-red-s);color:var(--c-red);border-color:var(--c-red)}
+[id="05-lab-1"] .so5a-cc{background:var(--c-enl-s);color:var(--c-enl);border-color:var(--c-enl)}
+[id="05-lab-1"] .so5a-cd{background:var(--c-fis-s);color:var(--c-fis);border-color:var(--c-fis)}
+[id="05-lab-1"] .so5a-ce{background:var(--c-tra-s);color:var(--c-tra);border-color:var(--c-tra)}
+[id="05-lab-1"] .so5a-ce2{background:var(--paper)}
+[id="05-lab-1"] .so5a-q[hidden]{display:none}
+</style>
+<div class="opciones">
+  <label>Algoritmo
+    <select id="c05l1-alg">
+      <option value="fcfs">FCFS (primero en llegar)</option>
+      <option value="sjf">SJF (el más corto, sin expropiar)</option>
+      <option value="srtf">SRTF (le falta menos, expropiativo)</option>
+      <option value="prio">Prioridad, sin expropiar</option>
+      <option value="prioe">Prioridad, con expropiación</option>
+      <option value="rr" selected>Round Robin</option>
+    </select>
+  </label>
+  <label class="so5a-q" id="c05l1-qw">Cuanto de Round Robin (ms)
+    <input type="number" id="c05l1-q" min="1" max="100" step="1" value="2" style="width:5em">
+  </label>
+</div>
+<div class="btns" role="group" aria-label="Acciones">
+  <button type="button" id="c05l1-reset">Cargar la carga A–E del curso</button>
+  <button type="button" id="c05l1-conv">Probar el efecto convoy (un proceso largo primero)</button>
+</div>
+<div style="overflow-x:auto"><table class="so5a-tabla" aria-label="Carga de procesos">
+  <thead><tr><th>Proceso</th><th>Llegada (ms)</th><th>Ráfaga (ms)</th><th>Prioridad (1 = alta)</th><th>Retorno</th><th>Espera</th><th>Respuesta</th></tr></thead>
+  <tbody id="c05l1-filas"></tbody>
+</table></div>
+<div>
+  <div class="so5a-gantt" id="c05l1-g" aria-hidden="true"></div>
+  <div class="so5a-esc" id="c05l1-esc" aria-hidden="true"></div>
+</div>
+<div class="readout texto" id="c05l1-out" aria-live="polite"></div>
+<p class="hint">Todo se mide en milisegundos enteros. En Round Robin, el proceso que llega entra a la cola antes que el que acaba de agotar su cuanto. Prueba cambiar una ráfaga o una llegada y fíjate qué política cambia más.</p></div></section>
+<section><h2>SJF y SRTF: la menor espera, imposibles sin adivinar el futuro</h2><div class="prose"><p>Si se pudiera elegir, convendría atender primero al más corto. Es la regla de <b>SJF</b> (<i>Shortest Job First</i>, el trabajo más corto primero), sin expropiar: cuando la CPU queda libre, entra el listo con la ráfaga más corta. Con la carga del capítulo: A (el único que hay en el milisegundo 0) corre de 0 a 8; luego, de los cuatro que ya llegaron, E (2 ms), B (4), D (5) y C (9) en ese orden. Los promedios bajan a 13,8 ms de retorno y 8,2 ms de espera.</p><p>La versión que expropia se llama <b>SRTF</b> (<i>Shortest Remaining Time First</i>, el menor tiempo restante primero): cada vez que llega un proceso, se compara lo que le falta al que corre con la ráfaga del recién llegado, y gana el menor. Aquí B llega en el milisegundo 1 con 4 ms y A todavía debe 7: A cede, B corre de 1 a 5, y A solo vuelve cuando nadie más corto lo supera, de 12 a 19. Los promedios son los mejores del capítulo: 12,2 ms de retorno, 6,6 de espera y 4,4 de respuesta.</p><p>SJF es <b>óptimo</b> (<i>optimal</i>) para el tiempo de espera promedio cuando todos los procesos llegan a la vez: no existe un orden que lo deje más bajo. Con llegadas escalonadas, como en esta carga, ya no lo es, porque no puede quitarle la CPU a A: SJF da 8,2 ms de espera y SRTF, 6,6, que es el mínimo posible. La demostración es la intuición de la caja de la tienda: dejar pasar a quien lleva una barra antes que a quien lleva un carrito lleno ahorra más espera total que la que cuesta. Pero tienen dos problemas:</p><ol class="steps"><li><span><b>Hay que conocer la ráfaga</b> antes de que ocurra, y nadie la sabe. Los sistemas reales la estiman con un <b>promedio exponencial</b> de las ráfagas anteriores: la predicción siguiente es τ(n+1) = α · t(n) + (1 − α) · τ(n), donde t(n) es la ráfaga que acaba de medirse y α pesa cuánto se confía en lo último que ocurrió.</span></li><li><span><b>Los largos pueden esperar sin fin</b> (<i>starvation</i>, inanición): si siguen llegando procesos cortos, uno largo nunca corre. En la carga del capítulo, C, el de 9 ms, corre al final en SJF y en SRTF.</span></li></ol></div></section>
+<section><h2>Round Robin y el tamaño del cuanto</h2><div class="prose"><p>Para que nadie espere sin fin y para que todos respondan pronto, está <b>Round Robin</b> (<i>RR</i>, turno rotatorio): cada proceso corre como máximo un <b>cuanto</b> o <b>quantum</b> (<i>time slice</i>, rebanada de tiempo), y si no termina, vuelve al final de la cola. Lo que fuerza el cambio es el temporizador: cuando el cuanto se agota, llega una interrupción del reloj, el núcleo guarda al proceso y pasa al siguiente (la interrupción y el cambio de modo son las del <a href="https://aaramirez.github.io/arquitectura-del-computador/13-interrupciones-y-privilegios.html" target="_blank" rel="noopener">capítulo de Arquitectura sobre interrupciones y privilegios</a>).</p></div><figure class="fig fig-flujo" id="05-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 540" style="min-width:720px" role="img" aria-label="Diagrama de secuencia de un cuanto que se agota. Participantes: el proceso A en modo usuario, el temporizador, el núcleo con el planificador y el proceso B. 1, A ejecuta. 2, tras 2 ms el temporizador interrumpe. 3, el núcleo guarda los registros de A en su bloque de control. 4, el planificador pone A al final de la cola de listos y elige a B. 5, el núcleo restaura los registros de B y su tabla de páginas. 6, regresa a modo usuario y B ejecuta. A la derecha, las tres fases: entrada, decisión y cambio." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s052-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s052-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s052-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s052-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s052-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s052-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">UN CUANTO QUE SE AGOTA: DE A A B</text>
+<rect x="38.0" y="40.0" width="124.0" height="44.0" rx="6" class="c-enl"/>
+<text x="100.0" y="59.0" class="t t-s t-b" text-anchor="middle">Proceso A</text>
+<text x="100.0" y="75.0" class="t t-xs t-m" text-anchor="middle">modo U</text>
+<line x1="100.0" y1="84.0" x2="100.0" y2="520.0" class="vida"/>
+<rect x="228.0" y="40.0" width="124.0" height="44.0" rx="6" class="c-fis"/>
+<text x="290.0" y="59.0" class="t t-s t-b" text-anchor="middle">Temporizador</text>
+<text x="290.0" y="75.0" class="t t-xs t-m" text-anchor="middle">interrumpe cada 1 ms</text>
+<line x1="290.0" y1="84.0" x2="290.0" y2="520.0" class="vida"/>
+<rect x="418.0" y="40.0" width="124.0" height="44.0" rx="6" class="c-red"/>
+<text x="480.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="480.0" y="75.0" class="t t-xs t-m" text-anchor="middle">con el planificador</text>
+<line x1="480.0" y1="84.0" x2="480.0" y2="520.0" class="vida"/>
+<rect x="588.0" y="40.0" width="124.0" height="44.0" rx="6" class="c-apl"/>
+<text x="650.0" y="59.0" class="t t-s t-b" text-anchor="middle">Proceso B</text>
+<text x="650.0" y="75.0" class="t t-xs t-m" text-anchor="middle">modo U</text>
+<line x1="650.0" y1="84.0" x2="650.0" y2="520.0" class="vida"/>
+<path d="M100 108 h40 v22 h-36" class="ln s-enl" marker-end="url(#s052-enl)" style="fill:none"/>
+<text x="150.0" y="114.0" class="t t-s t-b k-enl" text-anchor="start">① A calcula</text>
+<text x="150.0" y="130.0" class="t t-xs t-mono" text-anchor="start">ya gastó 2 ms de su cuanto</text>
+<line x1="294.0" y1="176.0" x2="476.0" y2="176.0" class="ln s-fis" marker-end="url(#s052-fis)" style="stroke-width:1.8"/>
+<text x="385.0" y="168.0" class="t t-s t-b k-fis" text-anchor="middle">② interrupción de reloj</text>
+<text x="385.0" y="192.0" class="t t-xs t-mono" text-anchor="middle">el cuanto de A llegó a 0</text>
+<path d="M480 214 h40 v22 h-36" class="ln s-red" marker-end="url(#s052-red)" style="fill:none"/>
+<text x="530.0" y="220.0" class="t t-s t-b k-red" text-anchor="start">③ guarda A en su PCB</text>
+<text x="530.0" y="236.0" class="t t-xs t-mono" text-anchor="start">pc, sp, registros</text>
+<path d="M480 268 h40 v22 h-36" class="ln s-red" marker-end="url(#s052-red)" style="fill:none"/>
+<text x="530.0" y="274.0" class="t t-s t-b k-red" text-anchor="start">④ planificador</text>
+<text x="530.0" y="290.0" class="t t-xs t-mono" text-anchor="start">A al final; elige a B</text>
+<path d="M480 322 h40 v22 h-36" class="ln s-red" marker-end="url(#s052-red)" style="fill:none"/>
+<text x="530.0" y="328.0" class="t t-s t-b k-red" text-anchor="start">⑤ carga B</text>
+<text x="530.0" y="344.0" class="t t-xs t-mono" text-anchor="start">registros y tabla de páginas</text>
+<line x1="484.0" y1="400.0" x2="646.0" y2="400.0" class="ln s-apl" marker-end="url(#s052-apl)" style="stroke-width:1.8"/>
+<text x="565.0" y="392.0" class="t t-s t-b k-apl" text-anchor="middle">⑥ sret: vuelve a modo U</text>
+<text x="565.0" y="416.0" class="t t-xs t-mono" text-anchor="middle">pc = donde iba B</text>
+<path d="M650 436 h40 v22 h-36" class="ln s-apl" marker-end="url(#s052-apl)" style="fill:none"/>
+<text x="700.0" y="442.0" class="t t-s t-b k-apl" text-anchor="start">B calcula</text>
+<text x="700.0" y="458.0" class="t t-xs t-mono" text-anchor="start">cuanto de 2 ms</text>
+<rect x="780.0" y="160.0" width="10.0" height="36.0" rx="3" class="c-fis"/>
+<text x="796.0" y="182.0" class="t t-s t-b" text-anchor="start">Entrada</text>
+<rect x="780.0" y="206.0" width="10.0" height="148.0" rx="3" class="c-red"/>
+<text x="796.0" y="284.0" class="t t-s t-b" text-anchor="start">Decisión</text>
+<rect x="780.0" y="386.0" width="10.0" height="36.0" rx="3" class="c-apl"/>
+<text x="796.0" y="408.0" class="t t-s t-b" text-anchor="start">Salida</text>
+</svg></div><figcaption><b>Un cuanto que se agota, paso a paso.</b> Cuatro participantes: el proceso A en modo usuario, el temporizador, el núcleo con su planificador y el proceso B. ① A calcula. ② El temporizador interrumpe cuando se acaba el cuanto de A. ③ El núcleo guarda los registros de A en su bloque de control. ④ El planificador pone a A al final de la cola de listos y elige a B. ⑤ El núcleo restaura los registros de B y su tabla de páginas. ⑥ Una instrucción de regreso devuelve el control a B, en modo usuario. A la derecha, las tres fases: entrada, decisión y cambio, y salida.</figcaption></figure><div class="prose"><p>Un detalle de la cola: si un proceso llega justo cuando otro agota su cuanto, quien llega entra a la cola <b>antes</b>. Con esa regla y un cuanto de 2 ms, la carga del capítulo da este orden: A 0–2, B 2–4, C 4–6, A 6–8, D 8–10, E 10–12, B 12–14, C 14–16, A 16–18, D 18–20, C 20–22, A 22–24, D 24–25 y C 25–28. Son 13 cambios de proceso. La respuesta promedio es de 2,8 ms, mucho mejor que los 11,4 de FCFS, y el retorno promedio sube a 18,6 ms, el peor del capítulo.</p></div><figure class="fig fig-comparacion" id="05-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="Tres diagramas de Gantt de Round Robin con la misma carga. Con cuanto de 1 ms hay 25 cambios de proceso y la respuesta promedio es 1,2 ms. Con cuanto de 2 ms hay 13 cambios y la respuesta es 2,8 ms. Con cuanto de 4 ms hay 8 cambios y la respuesta es 6,0 ms. En los tres casos el retorno promedio es 18,6 ms y la espera 13,0 ms." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s053-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s053-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s053-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s053-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s053-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s053-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">ROUND ROBIN: EL CUANTO REPARTE EL MISMO TRABAJO EN MÁS O MENOS TAJADAS</text>
+<text x="20.0" y="56.0" class="t t-xs t-b t-m" text-anchor="start">CARGA</text>
+<rect x="200.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-apl"/>
+<text x="259.0" y="59.0" class="t t-xs" text-anchor="middle">A: llega 0, ráfaga 8, p3</text>
+<rect x="328.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-red"/>
+<text x="387.0" y="59.0" class="t t-xs" text-anchor="middle">B: llega 1, ráfaga 4, p1</text>
+<rect x="456.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-enl"/>
+<text x="515.0" y="59.0" class="t t-xs" text-anchor="middle">C: llega 2, ráfaga 9, p4</text>
+<rect x="584.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-fis"/>
+<text x="643.0" y="59.0" class="t t-xs" text-anchor="middle">D: llega 3, ráfaga 5, p2</text>
+<rect x="712.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-tra"/>
+<text x="771.0" y="59.0" class="t t-xs" text-anchor="middle">E: llega 4, ráfaga 2, p5</text>
+<text x="20.0" y="101.0" class="t t-b" text-anchor="start">RR, cuanto 1 ms</text>
+<text x="20.0" y="117.0" class="t t-xs t-m" text-anchor="start">25 cambios de proceso</text>
+<rect x="200.0" y="84.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="211.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="222.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-red"/>
+<text x="233.0" y="101.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="244.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="255.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="266.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-enl"/>
+<text x="277.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="288.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-red"/>
+<text x="299.0" y="101.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="310.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-fis"/>
+<text x="321.0" y="101.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="332.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="343.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="354.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-tra"/>
+<text x="365.0" y="101.0" class="t t-s t-b" text-anchor="middle">E</text>
+<rect x="376.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-enl"/>
+<text x="387.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="398.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-red"/>
+<text x="409.0" y="101.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="420.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-fis"/>
+<text x="431.0" y="101.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="442.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="453.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="464.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-tra"/>
+<text x="475.0" y="101.0" class="t t-s t-b" text-anchor="middle">E</text>
+<rect x="486.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-enl"/>
+<text x="497.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="508.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-red"/>
+<text x="519.0" y="101.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="530.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-fis"/>
+<text x="541.0" y="101.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="552.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="563.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="574.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-enl"/>
+<text x="585.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="596.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-fis"/>
+<text x="607.0" y="101.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="618.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="629.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="640.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-enl"/>
+<text x="651.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="662.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-fis"/>
+<text x="673.0" y="101.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="684.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="695.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="706.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-enl"/>
+<text x="717.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="728.0" y="84.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="739.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="750.0" y="84.0" width="66.0" height="26.0" rx="2" class="c-enl"/>
+<text x="783.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<line x1="200.0" y1="110.0" x2="200.0" y2="114.0" class="ln"/>
+<text x="200.0" y="125.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="110.0" x2="288.0" y2="114.0" class="ln"/>
+<text x="288.0" y="125.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="110.0" x2="376.0" y2="114.0" class="ln"/>
+<text x="376.0" y="125.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="110.0" x2="464.0" y2="114.0" class="ln"/>
+<text x="464.0" y="125.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="110.0" x2="552.0" y2="114.0" class="ln"/>
+<text x="552.0" y="125.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="110.0" x2="640.0" y2="114.0" class="ln"/>
+<text x="640.0" y="125.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="110.0" x2="728.0" y2="114.0" class="ln"/>
+<text x="728.0" y="125.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="110.0" x2="816.0" y2="114.0" class="ln"/>
+<text x="816.0" y="125.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="150.0" class="t t-s t-mono" text-anchor="start">retorno 18,6 ms   ·   espera 13,0 ms   ·   respuesta 1,2 ms</text>
+<text x="20.0" y="191.0" class="t t-b" text-anchor="start">RR, cuanto 2 ms</text>
+<text x="20.0" y="207.0" class="t t-xs t-m" text-anchor="start">13 cambios de proceso</text>
+<rect x="200.0" y="174.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-apl"/>
+<text x="222.0" y="191.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="244.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-red"/>
+<text x="266.0" y="191.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="288.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-enl"/>
+<text x="310.0" y="191.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="332.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-apl"/>
+<text x="354.0" y="191.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="376.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-fis"/>
+<text x="398.0" y="191.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="420.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-tra"/>
+<text x="442.0" y="191.0" class="t t-s t-b" text-anchor="middle">E</text>
+<rect x="464.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-red"/>
+<text x="486.0" y="191.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="508.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-enl"/>
+<text x="530.0" y="191.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="552.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-apl"/>
+<text x="574.0" y="191.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="596.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-fis"/>
+<text x="618.0" y="191.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="640.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-enl"/>
+<text x="662.0" y="191.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="684.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-apl"/>
+<text x="706.0" y="191.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="728.0" y="174.0" width="22.0" height="26.0" rx="2" class="c-fis"/>
+<text x="739.0" y="191.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="750.0" y="174.0" width="66.0" height="26.0" rx="2" class="c-enl"/>
+<text x="783.0" y="191.0" class="t t-s t-b" text-anchor="middle">C</text>
+<line x1="200.0" y1="200.0" x2="200.0" y2="204.0" class="ln"/>
+<text x="200.0" y="215.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="200.0" x2="288.0" y2="204.0" class="ln"/>
+<text x="288.0" y="215.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="200.0" x2="376.0" y2="204.0" class="ln"/>
+<text x="376.0" y="215.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="200.0" x2="464.0" y2="204.0" class="ln"/>
+<text x="464.0" y="215.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="200.0" x2="552.0" y2="204.0" class="ln"/>
+<text x="552.0" y="215.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="200.0" x2="640.0" y2="204.0" class="ln"/>
+<text x="640.0" y="215.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="200.0" x2="728.0" y2="204.0" class="ln"/>
+<text x="728.0" y="215.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="200.0" x2="816.0" y2="204.0" class="ln"/>
+<text x="816.0" y="215.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="240.0" class="t t-s t-mono" text-anchor="start">retorno 18,6 ms   ·   espera 13,0 ms   ·   respuesta 2,8 ms</text>
+<text x="20.0" y="281.0" class="t t-b" text-anchor="start">RR, cuanto 4 ms</text>
+<text x="20.0" y="297.0" class="t t-xs t-m" text-anchor="start">8 cambios de proceso</text>
+<rect x="200.0" y="264.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="264.0" width="88.0" height="26.0" rx="2" class="c-apl"/>
+<text x="244.0" y="281.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="288.0" y="264.0" width="88.0" height="26.0" rx="2" class="c-red"/>
+<text x="332.0" y="281.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="376.0" y="264.0" width="88.0" height="26.0" rx="2" class="c-enl"/>
+<text x="420.0" y="281.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="464.0" y="264.0" width="88.0" height="26.0" rx="2" class="c-fis"/>
+<text x="508.0" y="281.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="552.0" y="264.0" width="44.0" height="26.0" rx="2" class="c-tra"/>
+<text x="574.0" y="281.0" class="t t-s t-b" text-anchor="middle">E</text>
+<rect x="596.0" y="264.0" width="88.0" height="26.0" rx="2" class="c-apl"/>
+<text x="640.0" y="281.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="684.0" y="264.0" width="88.0" height="26.0" rx="2" class="c-enl"/>
+<text x="728.0" y="281.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="772.0" y="264.0" width="22.0" height="26.0" rx="2" class="c-fis"/>
+<text x="783.0" y="281.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="794.0" y="264.0" width="22.0" height="26.0" rx="2" class="c-enl"/>
+<text x="805.0" y="281.0" class="t t-s t-b" text-anchor="middle">C</text>
+<line x1="200.0" y1="290.0" x2="200.0" y2="294.0" class="ln"/>
+<text x="200.0" y="305.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="290.0" x2="288.0" y2="294.0" class="ln"/>
+<text x="288.0" y="305.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="290.0" x2="376.0" y2="294.0" class="ln"/>
+<text x="376.0" y="305.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="290.0" x2="464.0" y2="294.0" class="ln"/>
+<text x="464.0" y="305.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="290.0" x2="552.0" y2="294.0" class="ln"/>
+<text x="552.0" y="305.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="290.0" x2="640.0" y2="294.0" class="ln"/>
+<text x="640.0" y="305.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="290.0" x2="728.0" y2="294.0" class="ln"/>
+<text x="728.0" y="305.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="290.0" x2="816.0" y2="294.0" class="ln"/>
+<text x="816.0" y="305.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="330.0" class="t t-s t-mono" text-anchor="start">retorno 18,6 ms   ·   espera 13,0 ms   ·   respuesta 6,0 ms</text>
+<text x="840.0" y="372.0" class="t t-xs t-m" text-anchor="end">tiempo en ms</text>
+</svg></div><figcaption><b>Round Robin con tres cuantos.</b> Tres diagramas de Gantt de la misma carga. Con cuanto de 1 ms, la barra se parte en 28 tajadas y hay 25 cambios de proceso; la respuesta promedio es de 1,2 ms. Con 2 ms hay 13 cambios y 2,8 ms de respuesta. Con 4 ms hay 8 cambios y 6,0 ms. En los tres el retorno promedio es de 18,6 ms y la espera, de 13,0 ms.</figcaption></figure><div class="prose"><p>El tamaño del cuanto es el dilema de Round Robin. Cada cambio de proceso cuesta: se guardan y restauran registros, se cambia la tabla de páginas y se enfría la caché (los costos están en el capítulo de <a href="09-memoria-virtual.html">Memoria virtual</a> y en el de <a href="https://aaramirez.github.io/arquitectura-del-computador/12-la-cache.html" target="_blank" rel="noopener">Arquitectura sobre la caché</a>). Con un cuanto muy corto, la CPU se va en cambiar de proceso; con uno muy largo, Round Robin se vuelve FCFS: con un cuanto de 9 ms o más, ninguna ráfaga de la carga se parte y se obtiene exactamente FCFS. Los sistemas reales eligen cuantos de unos pocos milisegundos a unas decenas, de modo que el costo del cambio, de microsegundos, quede por debajo de una fracción pequeña del cuanto.</p><p>Hay una sorpresa con esta carga: el retorno de Round Robin es 18,6 ms con cuantos de 1, 2 y 4, pero con un cuanto de 3 ms sube a 20,2 y con uno de 5 baja a 18,2. No existe una relación simple entre el cuanto y el retorno. Lo que sí es predecible es la respuesta, que crece con el cuanto (1,2; 2,8; 6,0 ms), y la cantidad de cambios, que baja (25, 13, 8).</p></div><div class="lab" id="05-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mueve el cuanto de Round Robin de 1 a 100 ms y mira cómo cambian la respuesta y el costo de los cambios de contexto</h3></div><p class="hint">Mueve el cuanto con la barra y mira el diagrama de Gantt, el número de cambios y la respuesta promedio. Sube el costo de cada cambio de contexto y mira qué fracción de la CPU se pierde con un cuanto de 1 ms. Busca el cuanto a partir del cual Round Robin da lo mismo que FCFS.</p><style>
+[id="05-lab-2"] .so5b-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+[id="05-lab-2"] .so5b-k{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--paper)}
+[id="05-lab-2"] .so5b-k small{display:block;font:600 .7rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+[id="05-lab-2"] .so5b-k b{font:700 1.25rem var(--f-mono);color:var(--accent)}
+[id="05-lab-2"] .so5b-k b.warn{color:var(--warm)}
+[id="05-lab-2"] .so5b-gantt{position:relative;height:30px;border:1px solid var(--line);border-radius:6px;background:var(--paper);overflow:hidden}
+[id="05-lab-2"] .so5b-gantt span{position:absolute;top:0;bottom:0;border-right:1px solid var(--card);display:flex;align-items:center;justify-content:center;font:700 .74rem var(--f-mono);overflow:hidden}
+[id="05-lab-2"] .so5b-gantt .ca{background:var(--c-apl-s);color:var(--c-apl)}
+[id="05-lab-2"] .so5b-gantt .cb{background:var(--c-red-s);color:var(--c-red)}
+[id="05-lab-2"] .so5b-gantt .cc{background:var(--c-enl-s);color:var(--c-enl)}
+[id="05-lab-2"] .so5b-gantt .cd{background:var(--c-fis-s);color:var(--c-fis)}
+[id="05-lab-2"] .so5b-gantt .ce{background:var(--c-tra-s);color:var(--c-tra)}
+[id="05-lab-2"] .so5b-gantt .cs{background:var(--warm);}
+[id="05-lab-2"] svg.so5b-s{width:100%;height:auto;display:block;background:var(--card);border-radius:8px}
+[id="05-lab-2"] .so5b-s text{fill:var(--muted);font:500 11px var(--f-mono)}
+[id="05-lab-2"] .so5b-s .r{stroke:var(--accent);fill:none;stroke-width:2}
+[id="05-lab-2"] .so5b-s .o{stroke:var(--warm);fill:none;stroke-width:2}
+[id="05-lab-2"] .so5b-s .m{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:3 3}
+[id="05-lab-2"] .so5b-s .e{stroke:var(--line);stroke-width:1}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="c05l2-q">Cuanto de Round Robin</label><output id="c05l2-q-o"></output><input type="range" id="c05l2-q" min="1" max="100" step="1" value="2"></div>
+  <div class="ctl"><label for="c05l2-c">Costo de un cambio de contexto</label><output id="c05l2-c-o"></output><input type="range" id="c05l2-c" min="1" max="100" step="1" value="10"></div>
+</div>
+<div class="btns" role="group" aria-label="Cuantos de referencia">
+  <button type="button" data-q="1">1 ms</button><button type="button" data-q="2">2 ms</button><button type="button" data-q="4">4 ms</button><button type="button" data-q="10">10 ms</button><button type="button" data-q="28">28 ms</button><button type="button" data-q="100">100 ms</button>
+</div>
+<div class="so5b-gantt" id="c05l2-g" aria-hidden="true"></div>
+<div class="so5b-grid" aria-hidden="true">
+  <div class="so5b-k"><small>Respuesta promedio</small><b id="c05l2-k1"></b></div>
+  <div class="so5b-k"><small>Retorno promedio</small><b id="c05l2-k2"></b></div>
+  <div class="so5b-k"><small>Cambios de proceso</small><b id="c05l2-k3"></b></div>
+  <div class="so5b-k"><small>CPU perdida en cambios</small><b id="c05l2-k4"></b></div>
+</div>
+<svg class="so5b-s" id="c05l2-svg" viewBox="0 0 640 200" aria-hidden="true"></svg>
+<div class="readout texto" id="c05l2-out" aria-live="polite"></div>
+<p class="hint">Carga A–E del curso (28 ms de trabajo). El costo del cambio se suma aparte de los promedios, para ver el precio sin mover las demás cifras. En la gráfica, la línea azul es la respuesta promedio y la roja, la CPU perdida; las dos comparten la escala de la izquierda en ms y de la derecha en %.</p></div><div class="prose"><h3>El sistema de juguete gana su planificador</h3><p>El sistema de juguete del curso ya tiene procesos e hilos. Ahora recibe una <b>cola de listos</b> y un planificador <b>Round Robin con cuanto de 2 ms</b>. El temporizador del computador del curso interrumpe cada milisegundo; el manejador descuenta del cuanto del proceso en ejecución, y cuando llega a cero llama al planificador, que guarda los registros en el TCB (<i>Thread Control Block</i>, bloque de control del hilo, desde el <a href="04-hilos.html">capítulo 4</a>), mueve el proceso al final de la cola y restaura los del siguiente. Un proceso también puede ceder voluntariamente con la llamada <b><code>yield</code></b>, la número 10 de su tabla: pasa al final de la cola sin esperar a que el temporizador lo obligue. Con esto, <code>init</code>, <code>consola</code> y <code>lista</code> comparten la CPU y, aunque <code>lista</code> solo suma cinco números, la consola sigue respondiendo.</p></div></section>
+<section><h2>Prioridades, inanición y envejecimiento</h2><div class="prose"><p>A veces no todos los procesos valen lo mismo: el que atiende el teclado importa más que el que reindexa archivos. Con <b>prioridades</b> (<i>priorities</i>), cada proceso lleva un número y la CPU es del listo más importante (en este capítulo, siguiendo la costumbre de Unix, un número <b>menor</b> es más urgente: la prioridad 1 es la más alta). Puede ser sin expropiar, o con expropiación, en cuyo caso un recién llegado más urgente le quita la CPU al que corre.</p></div><figure class="fig fig-comparacion" id="05-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 300" style="min-width:760px" role="img" aria-label="Dos diagramas de Gantt con prioridades, donde 1 es la más alta: A 3, B 1, C 4, D 2 y E 5. Sin expropiación: A de 0 a 8, B de 8 a 12, D de 12 a 17, C de 17 a 26 y E de 26 a 28, con retorno 16,2, espera 10,6 y respuesta 10,6. Con expropiación: A de 0 a 1, B de 1 a 5, D de 5 a 10, A de 10 a 17, C de 17 a 26 y E de 26 a 28, con retorno 15,2, espera 9,6 y respuesta 7,8. E, la de menor prioridad, espera hasta el final en los dos casos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s054-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s054-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s054-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s054-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s054-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s054-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">PRIORIDADES: EL MÁS URGENTE PASA, Y EL MENOS URGENTE ESPERA</text>
+<text x="20.0" y="56.0" class="t t-xs t-b t-m" text-anchor="start">CARGA</text>
+<rect x="200.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-apl"/>
+<text x="259.0" y="59.0" class="t t-xs" text-anchor="middle">A: llega 0, ráfaga 8, p3</text>
+<rect x="328.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-red"/>
+<text x="387.0" y="59.0" class="t t-xs" text-anchor="middle">B: llega 1, ráfaga 4, p1</text>
+<rect x="456.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-enl"/>
+<text x="515.0" y="59.0" class="t t-xs" text-anchor="middle">C: llega 2, ráfaga 9, p4</text>
+<rect x="584.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-fis"/>
+<text x="643.0" y="59.0" class="t t-xs" text-anchor="middle">D: llega 3, ráfaga 5, p2</text>
+<rect x="712.0" y="42.0" width="118.0" height="24.0" rx="4" class="c-tra"/>
+<text x="771.0" y="59.0" class="t t-xs" text-anchor="middle">E: llega 4, ráfaga 2, p5</text>
+<text x="20.0" y="101.0" class="t t-b" text-anchor="start">Prioridad</text>
+<text x="20.0" y="117.0" class="t t-xs t-m" text-anchor="start">sin expropiar</text>
+<rect x="200.0" y="84.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="84.0" width="176.0" height="26.0" rx="2" class="c-apl"/>
+<text x="288.0" y="101.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="376.0" y="84.0" width="88.0" height="26.0" rx="2" class="c-red"/>
+<text x="420.0" y="101.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="464.0" y="84.0" width="110.0" height="26.0" rx="2" class="c-fis"/>
+<text x="519.0" y="101.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="574.0" y="84.0" width="198.0" height="26.0" rx="2" class="c-enl"/>
+<text x="673.0" y="101.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="772.0" y="84.0" width="44.0" height="26.0" rx="2" class="c-tra"/>
+<text x="794.0" y="101.0" class="t t-s t-b" text-anchor="middle">E</text>
+<line x1="200.0" y1="110.0" x2="200.0" y2="114.0" class="ln"/>
+<text x="200.0" y="125.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="110.0" x2="288.0" y2="114.0" class="ln"/>
+<text x="288.0" y="125.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="110.0" x2="376.0" y2="114.0" class="ln"/>
+<text x="376.0" y="125.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="110.0" x2="464.0" y2="114.0" class="ln"/>
+<text x="464.0" y="125.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="110.0" x2="552.0" y2="114.0" class="ln"/>
+<text x="552.0" y="125.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="110.0" x2="640.0" y2="114.0" class="ln"/>
+<text x="640.0" y="125.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="110.0" x2="728.0" y2="114.0" class="ln"/>
+<text x="728.0" y="125.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="110.0" x2="816.0" y2="114.0" class="ln"/>
+<text x="816.0" y="125.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="150.0" class="t t-s t-mono" text-anchor="start">retorno 16,2 ms   ·   espera 10,6 ms   ·   respuesta 10,6 ms</text>
+<text x="20.0" y="191.0" class="t t-b" text-anchor="start">Prioridad</text>
+<text x="20.0" y="207.0" class="t t-xs t-m" text-anchor="start">con expropiación</text>
+<rect x="200.0" y="174.0" width="616.0" height="26.0" rx="3" class="caja"/>
+<rect x="200.0" y="174.0" width="22.0" height="26.0" rx="2" class="c-apl"/>
+<text x="211.0" y="191.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="222.0" y="174.0" width="88.0" height="26.0" rx="2" class="c-red"/>
+<text x="266.0" y="191.0" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="310.0" y="174.0" width="110.0" height="26.0" rx="2" class="c-fis"/>
+<text x="365.0" y="191.0" class="t t-s t-b" text-anchor="middle">D</text>
+<rect x="420.0" y="174.0" width="154.0" height="26.0" rx="2" class="c-apl"/>
+<text x="497.0" y="191.0" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="574.0" y="174.0" width="198.0" height="26.0" rx="2" class="c-enl"/>
+<text x="673.0" y="191.0" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="772.0" y="174.0" width="44.0" height="26.0" rx="2" class="c-tra"/>
+<text x="794.0" y="191.0" class="t t-s t-b" text-anchor="middle">E</text>
+<line x1="200.0" y1="200.0" x2="200.0" y2="204.0" class="ln"/>
+<text x="200.0" y="215.0" class="t t-xs t-m" text-anchor="middle">0</text>
+<line x1="288.0" y1="200.0" x2="288.0" y2="204.0" class="ln"/>
+<text x="288.0" y="215.0" class="t t-xs t-m" text-anchor="middle">4</text>
+<line x1="376.0" y1="200.0" x2="376.0" y2="204.0" class="ln"/>
+<text x="376.0" y="215.0" class="t t-xs t-m" text-anchor="middle">8</text>
+<line x1="464.0" y1="200.0" x2="464.0" y2="204.0" class="ln"/>
+<text x="464.0" y="215.0" class="t t-xs t-m" text-anchor="middle">12</text>
+<line x1="552.0" y1="200.0" x2="552.0" y2="204.0" class="ln"/>
+<text x="552.0" y="215.0" class="t t-xs t-m" text-anchor="middle">16</text>
+<line x1="640.0" y1="200.0" x2="640.0" y2="204.0" class="ln"/>
+<text x="640.0" y="215.0" class="t t-xs t-m" text-anchor="middle">20</text>
+<line x1="728.0" y1="200.0" x2="728.0" y2="204.0" class="ln"/>
+<text x="728.0" y="215.0" class="t t-xs t-m" text-anchor="middle">24</text>
+<line x1="816.0" y1="200.0" x2="816.0" y2="204.0" class="ln"/>
+<text x="816.0" y="215.0" class="t t-xs t-m" text-anchor="middle">28</text>
+<text x="200.0" y="240.0" class="t t-s t-mono" text-anchor="start">retorno 15,2 ms   ·   espera 9,6 ms   ·   respuesta 7,8 ms</text>
+<text x="840.0" y="288.0" class="t t-xs t-m" text-anchor="end">tiempo en ms</text>
+</svg></div><figcaption><b>Prioridades con y sin expropiación.</b> Dos diagramas de Gantt con la prioridad de cada proceso (A 3, B 1, C 4, D 2, E 5). Sin expropiación: A corre de 0 a 8 aunque B, más urgente, llegue en el 1; luego B, D, C y E. Con expropiación: B le quita la CPU a A en el milisegundo 1 y, cuando B termina, D, más urgente que A, corre antes que él. E, la menos urgente, corre al final en los dos casos.</figcaption></figure><div class="prose"><p>Con la carga del capítulo, sin expropiar: A 0–8, B 8–12, D 12–17, C 17–26 y E 26–28, con 16,2 ms de retorno y 10,6 de espera. Con expropiación: A 0–1, B 1–5, D 5–10, A 10–17, C 17–26 y E 26–28, con 15,2 y 9,6 ms, y una respuesta de 7,8 ms. SJF es en realidad un caso particular de prioridades: la prioridad es la duración de la ráfaga.</p><p>El problema es el mismo de SJF: la <b>inanición</b> (<i>starvation</i>), un proceso de baja prioridad que nunca corre porque siempre hay uno más urgente. E tuvo suerte aquí porque la carga es finita; en un sistema real, con procesos llegando sin parar, esperaría para siempre. El remedio es el <b>envejecimiento</b> (<i>aging</i>): cada cierto tiempo de espera, el núcleo le sube un punto de prioridad al proceso. Si E espera lo suficiente, termina siendo el más urgente y corre.</p></div></section>
+<section><h2>La cola multinivel con retroalimentación (MLFQ): aprender del comportamiento del proceso</h2><div class="prose"><p>SJF necesita conocer el futuro; Round Robin trata igual al que teclea y al que calcula. La <b>cola multinivel con retroalimentación</b> (<i>Multi-Level Feedback Queue</i>, <b>MLFQ</b>), inventada en el sistema CTSS (<i>Compatible Time-Sharing System</i>) del MIT en los años sesenta y descrita con claridad en el libro de Arpaci-Dusseau, aprende de lo que ve. Sus reglas, en versión corta:</p><ol class="steps"><li><span>Hay varias colas con prioridades distintas. El planificador siempre elige de la cola más alta que tenga un proceso listo, y dentro de cada cola reparte con Round Robin.</span></li><li><span>Un proceso nuevo entra en la cola más alta.</span></li><li><span>Si un proceso <b>agota su cuanto</b>, baja a la cola siguiente: parece un proceso de cálculo.</span></li><li><span>Si <b>se bloquea antes de agotarlo</b> (esperando una tecla, un disco), se queda donde está: parece un proceso interactivo.</span></li><li><span>Cada cierto tiempo, el <b>refuerzo de prioridad</b> (<i>priority boost</i>) devuelve a todos a la cola más alta.</span></li></ol></div><figure class="fig fig-esquema" id="05-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:700px" role="img" aria-label="Esquema de la cola multinivel con retroalimentación: tres colas, Q0 con cuanto de 2 ms, Q1 con 4 ms y Q2 con 8 ms. Un proceso nuevo entra en Q0. Si agota su cuanto, baja a la cola siguiente. Si se bloquea antes de agotarlo, por ejemplo esperando una tecla, se queda en su cola. Cada cierto tiempo, el refuerzo de prioridad devuelve todos los procesos a Q0. El planificador siempre elige de la cola más alta que tenga algún proceso listo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s055-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s055-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s055-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s055-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s055-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s055-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">MLFQ: LA COLA SE APRENDE MIRANDO CÓMO SE PORTA EL PROCESO</text>
+<rect x="250.0" y="50.0" width="360.0" height="60.0" rx="8" class="c-apl"/>
+<text x="262.0" y="72.0" class="t t-b" text-anchor="start">Q0 · cuanto 2 ms</text>
+<text x="262.0" y="92.0" class="t t-xs t-m" text-anchor="start">más prioridad: lo interactivo</text>
+<rect x="480.0" y="66.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="520.0" y="66.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="560.0" y="66.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="250.0" y="128.0" width="360.0" height="60.0" rx="8" class="c-red"/>
+<text x="262.0" y="150.0" class="t t-b" text-anchor="start">Q1 · cuanto 4 ms</text>
+<rect x="480.0" y="144.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="520.0" y="144.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="560.0" y="144.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="250.0" y="206.0" width="360.0" height="60.0" rx="8" class="c-enl"/>
+<text x="262.0" y="228.0" class="t t-b" text-anchor="start">Q2 · cuanto 8 ms</text>
+<text x="262.0" y="248.0" class="t t-xs t-m" text-anchor="start">menos prioridad: lo que calcula</text>
+<rect x="480.0" y="222.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="520.0" y="222.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<rect x="560.0" y="222.0" width="32.0" height="28.0" rx="4" class="caja"/>
+<text x="150.0" y="100.0" class="t t-s t-b" text-anchor="middle">proceso nuevo</text>
+<line x1="210.0" y1="90.0" x2="246.0" y2="82.0" class="ln s-apl" marker-end="url(#s055-apl)" style="stroke-width:1.8"/>
+<path d="M430 110 v18" class="ln s-red" marker-end="url(#s055-red)" style="fill:none"/>
+<path d="M430 188 v18" class="ln s-red" marker-end="url(#s055-red)" style="fill:none"/>
+<text x="440.0" y="124.0" class="t t-xs t-m" text-anchor="start">agotó el cuanto: baja</text>
+<text x="440.0" y="202.0" class="t t-xs t-m" text-anchor="start">agotó el cuanto: baja</text>
+<path d="M610 78 C 650 78 650 60 610 60" class="ln s-enl" marker-end="url(#s055-enl)" style="fill:none"/>
+<text x="656.0" y="56.0" class="t t-xs k-enl t-b" text-anchor="start">se bloqueó antes: se queda</text>
+<path d="M610 236 C 700 236 730 150 730 100 C 730 70 690 66 614 66" class="ln s-tra ln-d" marker-end="url(#s055-tra)" style="fill:none"/>
+<text x="736.0" y="160.0" class="t t-xs k-tra t-b" text-anchor="start">refuerzo cada S ms:</text>
+<text x="736.0" y="174.0" class="t t-xs k-tra t-b" text-anchor="start">todos vuelven a Q0</text>
+<rect x="250.0" y="292.0" width="360.0" height="44.0" rx="6" class="c-fis"/>
+<text x="430.0" y="318.0" class="t t-s t-b" text-anchor="middle">Planificador: elige de la cola más alta con procesos listos</text>
+<line x1="430.0" y1="262.0" x2="430.0" y2="290.0" class="ln" marker-end="url(#s055-m)"/>
+<text x="430.0" y="362.0" class="t t-s t-m" text-anchor="middle">Dentro de cada cola se reparte con Round Robin.</text>
+<rect x="20.0" y="378.0" width="14.0" height="14.0" rx="3" class="c-apl"/>
+<text x="40.0" y="389.0" class="t t-s" text-anchor="start">Q0</text>
+<rect x="190.0" y="378.0" width="14.0" height="14.0" rx="3" class="c-red"/>
+<text x="210.0" y="389.0" class="t t-s" text-anchor="start">Q1</text>
+<rect x="360.0" y="378.0" width="14.0" height="14.0" rx="3" class="c-enl"/>
+<text x="380.0" y="389.0" class="t t-s" text-anchor="start">Q2</text>
+<rect x="530.0" y="378.0" width="14.0" height="14.0" rx="3" class="caja"/>
+<text x="550.0" y="389.0" class="t t-s" text-anchor="start">un proceso en la cola</text>
+</svg></div><figcaption><b>MLFQ con tres colas.</b> Q0 tiene cuanto de 2 ms, Q1 de 4 ms y Q2 de 8 ms. Un proceso nuevo entra en Q0; una flecha baja a la cola siguiente cuando agota el cuanto, otra lo deja en su cola si se bloquea antes, y una flecha punteada devuelve todos a Q0 en el refuerzo. El planificador elige siempre de la cola más alta con procesos listos.</figcaption></figure><div class="prose"><p>La belleza de estas reglas es que el proceso interactivo nunca avisa que lo es, pero se porta como tal y por eso se queda arriba, y el de cálculo se hunde hasta Q2, donde corre cuando nadie más quiere la CPU. Las dos últimas reglas existen por los problemas que traen las anteriores. Sin el refuerzo, un proceso de cálculo en Q2 sufre inanición si hay suficientes interactivos; con él, tiene su turno aunque sea breve. Y un proceso <b>tramposo</b> puede pedir una E/S justo antes de agotar el cuanto, una y otra vez, para quedarse siempre en Q0 con casi toda la CPU; la defensa es contar el tiempo total que lleva en una cola, se bloquee o no, y bajarlo cuando suma un cuanto.</p></div><div class="lab" id="05-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>MLFQ en acción: un proceso interactivo y uno de cálculo compiten, y mira cómo el planificador los separa</h3></div><p class="hint">Con los valores iniciales, un proceso interactivo (1 ms de CPU y 3 de espera) compite con uno de cálculo: mira cómo uno se queda en Q0 y el otro baja a Q2. Sube a cuatro interactivos y observa cómo el de cálculo casi no corre; activa el refuerzo y míralo volver a Q0. Agrega el tramposo y luego la regla anti-trampa.</p><style>
+[id="05-lab-3"] .so5c-fila{display:grid;grid-template-columns:minmax(70px,96px) 1fr minmax(52px,auto);gap:8px;align-items:center;font:600 .82rem var(--f-display);margin-bottom:4px}
+[id="05-lab-3"] .so5c-cel{display:grid;grid-template-columns:repeat(80,1fr);height:22px;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:var(--paper)}
+[id="05-lab-3"] .so5c-cel i{display:block;border-right:1px solid var(--card);box-sizing:border-box}
+[id="05-lab-3"] .so5c-cel i.q0{background:var(--c-apl)}
+[id="05-lab-3"] .so5c-cel i.q1{background:var(--c-red)}
+[id="05-lab-3"] .so5c-cel i.q2{background:var(--c-enl)}
+[id="05-lab-3"] .so5c-cel i.bq{background-image:repeating-linear-gradient(45deg,transparent 0 3px,var(--line) 3px 5px)}
+[id="05-lab-3"] .so5c-cel i.rf{box-shadow:inset 2px 0 0 var(--warm)}
+[id="05-lab-3"] .so5c-pc{font:600 .82rem var(--f-mono);text-align:right}
+[id="05-lab-3"] .so5c-ley{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 .8rem var(--f-display)}
+[id="05-lab-3"] .so5c-ley span{display:flex;align-items:center;gap:6px}
+[id="05-lab-3"] .so5c-ley i{width:14px;height:14px;border-radius:3px;display:inline-block}
+[id="05-lab-3"] .so5c-ley i.h{background:var(--paper);border:1px solid var(--line);background-image:repeating-linear-gradient(45deg,transparent 0 3px,var(--line) 3px 5px)}
+[id="05-lab-3"] .so5c-opc{display:flex;flex-wrap:wrap;gap:8px 20px;font:500 .88rem var(--f-display)}
+[id="05-lab-3"] .so5c-opc label{display:flex;align-items:center;gap:6px;cursor:pointer}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="c05l3-ni">Procesos interactivos (1 ms de CPU, 3 ms de espera)</label><output id="c05l3-ni-o"></output><input type="range" id="c05l3-ni" min="1" max="4" step="1" value="1"></div>
+  <div class="ctl"><label for="c05l3-s">Refuerzo de prioridad cada</label><output id="c05l3-s-o"></output><input type="range" id="c05l3-s" min="0" max="40" step="5" value="0"></div>
+</div>
+<div class="so5c-opc">
+  <label><input type="checkbox" id="c05l3-t"> Agregar un tramposo: pide E/S justo antes de agotar su cuanto</label>
+  <label><input type="checkbox" id="c05l3-a"> Contar el tiempo total en cada cola, aunque se bloquee (regla anti-trampa)</label>
+</div>
+<div id="c05l3-filas" aria-hidden="true"></div>
+<div class="so5c-ley" aria-hidden="true">
+  <span><i style="background:var(--c-apl)"></i>corre en Q0 (cuanto 2 ms)</span>
+  <span><i style="background:var(--c-red)"></i>corre en Q1 (4 ms)</span>
+  <span><i style="background:var(--c-enl)"></i>corre en Q2 (8 ms)</span>
+  <span><i class="h"></i>espera en E/S</span>
+  <span>Cada celda es 1 ms; la escala llega a 80 ms</span>
+</div>
+<div class="readout texto" id="c05l3-out" aria-live="polite"></div>
+<p class="hint">Tres colas con cuantos de 2, 4 y 8 ms. Todo proceso nace en Q0; al agotar el cuanto baja una cola, y al bloquearse antes se queda. Un borde naranja marca el instante del refuerzo, cuando todos vuelven a Q0. El interactivo y el de cálculo del capítulo son los dos primeros renglones.</p></div><div class="prose"><p>Con cuatro interactivos y sin refuerzo, el proceso de cálculo recibe 2 de los 80 ms del laboratorio, un 2,5 %; con un refuerzo cada 20 ms recibe 8 ms, un 10 %. Con un interactivo y un tramposo, sin la regla el tramposo recibe 39 de los 80 ms (49 %) y el de cálculo, 21 (26 %); con la regla, el tramposo baja a 30 ms y el de cálculo sube a 36 (45 %). La regla tiene un costo: castiga también al interactivo honesto, que gasta 2 ms en total y baja de cola hasta el próximo refuerzo (de 20 a 14 ms de CPU en este caso).</p></div></section>
+<section><h2>Planificadores reales: CFS y EEVDF en Linux, prioridades dinámicas en Windows</h2><div class="prose"><p>Los sistemas reales mezclan las ideas anteriores. Linux distingue clases de planificación (<i>scheduling classes</i>): <code>SCHED_OTHER</code>, la normal, para casi todo; <code>SCHED_FIFO</code> y <code>SCHED_RR</code>, de <b>tiempo real</b> (<i>real time</i>: el sistema se compromete a atender cada tarea dentro de un plazo) con prioridades fijas; y <code>SCHED_DEADLINE</code>, que reserva tiempo con plazos. Para los procesos normales, de 2007 a 2023 usó <b>CFS</b> (<i>Completely Fair Scheduler</i>, planificador completamente justo), de Ingo Molnár, que dejó de pensar en colas y cuantos fijos. Su idea es llevar la cuenta del <b>tiempo virtual de ejecución</b> (<code>vruntime</code>) de cada tarea y correr siempre la que menos haya gastado. Las tareas viven en un árbol ordenado por <code>vruntime</code> y la de más a la izquierda es la siguiente.</p><p>La prioridad entra por el <b>nice</b> (<i>nice value</i>, «amabilidad»: cuanto más alto, más le cede el proceso a los demás), un valor de −20 a 19 que se traduce en un <b>peso</b>: nice 0 pesa 1024 y nice 19, 15. El <code>vruntime</code> de una tarea crece como el tiempo real multiplicado por 1024 y dividido por su peso: la de nice 19 avanza unas 68 veces más rápido que la de nice 0, y por eso se le da turno muy pocas veces. Es lo que verás en la práctica de abajo.</p></div><figure class="fig fig-comparacion" id="05-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 330" style="min-width:700px" role="img" aria-label="Esquema de CFS, el planificador de Linux. Cuatro tareas con su tiempo virtual de ejecución, vruntime: la tarea B tiene el menor y es la que corre; luego C, A y D. La tarea D tiene nice 19, con peso 15 frente a 1024 de nice 0, así que su vruntime crece unas 68 veces más rápido y casi no recibe CPU. Después de correr, la tarea vuelve a ordenarse según su nuevo vruntime." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s056-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s056-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s056-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s056-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s056-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s056-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">CFS: CORRE EL QUE MENOS TIEMPO VIRTUAL HA GASTADO</text>
+<line x1="200.0" y1="60.0" x2="200.0" y2="270.0" class="ln"/>
+<text x="20.0" y="82.0" class="t t-b" text-anchor="start">Tarea B</text>
+<rect x="200.0" y="64.0" width="100.0" height="28.0" rx="4" class="c-red"/>
+<text x="308.0" y="83.0" class="t t-s t-mono" text-anchor="start">vruntime = 40</text>
+<text x="430.0" y="83.0" class="t t-s t-m" text-anchor="start">corre ahora</text>
+<text x="20.0" y="130.0" class="t t-b" text-anchor="start">Tarea C</text>
+<rect x="200.0" y="112.0" width="175.0" height="28.0" rx="4" class="c-enl"/>
+<text x="383.0" y="131.0" class="t t-s t-mono" text-anchor="start">vruntime = 70</text>
+<text x="20.0" y="178.0" class="t t-b" text-anchor="start">Tarea A</text>
+<rect x="200.0" y="160.0" width="250.0" height="28.0" rx="4" class="c-apl"/>
+<text x="458.0" y="179.0" class="t t-s t-mono" text-anchor="start">vruntime = 100</text>
+<text x="20.0" y="226.0" class="t t-b" text-anchor="start">Tarea D</text>
+<rect x="200.0" y="208.0" width="537.5" height="28.0" rx="4" class="c-fis"/>
+<text x="745.5" y="227.0" class="t t-s t-mono" text-anchor="start">vruntime = 215</text>
+<text x="20.0" y="244.0" class="t t-xs t-m" text-anchor="start">nice 19: peso 15</text>
+<text x="200.0" y="276.0" class="t t-xs t-m" text-anchor="start">tiempo virtual →</text>
+<text x="20.0" y="306.0" class="t t-s t-m" text-anchor="start">vruntime crece como tiempo real × 1024 / peso. La tarea de menor vruntime es la de más a la izquierda del árbol rojinegro.</text>
+</svg></div><figcaption><b>CFS: corre el que menos tiempo virtual ha gastado.</b> Cuatro tareas con su <code>vruntime</code>: B es la menor y corre ahora, seguida de C y A. D tiene nice 19, con un peso de 15 frente a 1024, de modo que su <code>vruntime</code> crece mucho más deprisa y recibe muy poca CPU. Al terminar su turno, la tarea vuelve a ocupar su lugar según el nuevo valor.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lanza dos cálculos largos con distinta prioridad y mira cuánta CPU recibe cada uno</h3></div><p>Vas a crear dos procesos que no hacen más que girar en un ciclo, los fuerzas a competir por el mismo núcleo y comparas cuánto tiempo de CPU acumula cada uno en cinco segundos. Los comandos solo tocan los procesos que lanzas tú; al final los detienes.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>$a = Start-Process powershell -ArgumentList '-NoProfile','-Command','while($true){}' -PassThru -WindowStyle Hidden</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>$b = Start-Process powershell -ArgumentList '-NoProfile','-Command','while($true){}' -PassThru -WindowStyle Hidden</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>$a.ProcessorAffinity = 1; $b.ProcessorAffinity = 1; $b.PriorityClass = 'Idle'</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Start-Sleep 5</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Get-Process -Id $a.Id,$b.Id | Select-Object Id,PriorityClass,TotalProcessorTime</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Stop-Process -Id $a.Id,$b.Id</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>for i in $(seq $(sysctl -n hw.ncpu)); do nice -n 0 yes &gt; /dev/null &amp; done</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>nice -n 19 yes &gt; /dev/null &amp;</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>sleep 5</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ps -o pid,nice,pcpu,time,command -p "$(jobs -p | paste -sd, -)"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>kill $(jobs -p)</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>taskset -c 0 nice -n 0 sh -c 'while :; do :; done' &amp;</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>taskset -c 0 nice -n 19 sh -c 'while :; do :; done' &amp;</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>sleep 5</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ps -o pid,ni,pcpu,time,cmd -p "$(jobs -p | paste -sd, -)"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>kill $(jobs -p)</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Compara el tiempo de CPU (<code>TotalProcessorTime</code> en Windows, <code>TIME</code> en macOS y Linux) de los dos procesos.</span></li><li><span>En otra terminal, mira <code>top</code> (o el Administrador de tareas en Windows) mientras corren, y repítelo con solo uno de los dos procesos.</span></li></ol><p><b>Qué observar:</b> que el proceso de prioridad normal se queda con casi todo el núcleo y el de prioridad baja recibe migajas, pero no cero: en Linux, <code>nice 19</code> recibe alrededor del 1,4 % frente a <code>nice 0</code> (los pesos de arriba son 15 contra 1024). Y que con un solo proceso, la prioridad no importa: recibe el 100 % de todos modos.</p></div><div class="prose"><p>Desde Linux 6.6, en 2023, CFS fue reemplazado por <b>EEVDF</b> (<i>Earliest Eligible Virtual Deadline First</i>, primero el de plazo virtual más temprano entre los elegibles), basado en un artículo de 1995. Cada tarea recibe una parte justa y, además, un <b>plazo virtual</b> proporcional a su rebanada de tiempo (en versiones posteriores, una tarea puede pedir su propia rebanada): las tareas con rebanadas cortas, como las interactivas, tienen plazos cercanos y corren antes, sin que haya que adivinar nada con heurísticas. La idea es la misma, la justicia en tiempo virtual, pero con una noción explícita de latencia.</p><p>Windows usa un esquema de prioridades más parecido a MLFQ: 32 niveles, del 0 al 31, donde 16 a 31 son de tiempo real y 1 a 15 son «dinámicas». Una <b>prioridad dinámica</b> significa que el núcleo la sube temporalmente cuando un hilo termina una E/S o cuando su ventana pasa a primer plano, y la baja de a poco mientras consume cuantos. Dentro de cada nivel, reparte con Round Robin. El Administrador de tareas muestra la «clase de prioridad» que tú puedes cambiar, y el núcleo hace el resto.</p></div><div class="caso"><b>Un caso real</b><p>El planificador «O(1)» de Linux, de 2003, se basaba en prioridades y en heurísticas para adivinar qué programas eran interactivos. En 2007 lo reemplazó CFS, después de una discusión pública sobre por qué el escritorio se sentía lento bajo carga. Dieciséis años después, en 2023, CFS cedió su lugar a EEVDF, que maneja mejor la latencia de las tareas interactivas sin tantas heurísticas. La lección es que no hay planificador definitivo: cambia con las cargas de trabajo.</p></div></section>
+<section><h2>Varios núcleos: afinidad, colas por núcleo y balanceo de carga (el tiempo real estricto está en Sistemas embebidos e IoT)</h2><div class="prose"><p>Con varios núcleos aparece una pregunta nueva: ¿una sola cola de listos para todos o una por núcleo? Una cola global es la más justa pero es un cuello de botella, porque todos los núcleos pelean por su cerrojo (el <a href="06-sincronizacion.html">capítulo 6</a> trata de eso). Por eso los sistemas reales tienen <b>una cola por núcleo</b> (<i>per-CPU run queue</i>), cada una con su planificador. Ganan velocidad y, además, <b>afinidad</b> (<i>affinity</i>): un proceso que vuelve al mismo núcleo encuentra sus datos todavía en la caché de ese núcleo. Se llama afinidad suave cuando el núcleo prefiere dejarlo donde estaba, y dura cuando el usuario lo exige con <code>taskset</code> en Linux o la afinidad del Administrador de tareas en Windows.</p><p>El costo es el desequilibrio: un núcleo puede tener diez procesos listos y otro, ninguno. El <b>balanceo de carga</b> (<i>load balancing</i>) lo corrige de dos maneras. Un núcleo ocioso <b>roba</b> trabajo de otro (<i>work stealing</i>), y cada cierto tiempo el núcleo mira la carga de sus vecinos y migra procesos. Migrar tiene un precio, la caché fría, así que el balanceador también considera la topología: prefiere migrar entre núcleos que comparten caché antes que entre procesadores distintos (los núcleos, las cachés y los dominios de energía están en el <a href="https://aaramirez.github.io/arquitectura-del-computador/14-multinucleo-y-energia.html" target="_blank" rel="noopener">capítulo de Arquitectura sobre muchos núcleos</a>).</p><p>El tiempo real <b>estricto</b>, en el que perder un plazo es una falla, usa planificadores propios con garantías demostrables, como <i>Rate Monotonic</i> y <i>Earliest Deadline First</i>; están en <a href="https://aaramirez.github.io/sistemas-embebidos/temario.html" target="_blank" rel="noopener">Sistemas embebidos e IoT</a>.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>El planificador decide quién corre ahora, y toda decisión sacrifica una medida para mejorar otra. <b>FCFS</b> es simple pero sufre el efecto convoy; <b>SJF y SRTF</b> buscan la menor espera (SRTF la logra aun con llegadas escalonadas) pero necesitan adivinar la ráfaga y pueden dejar sin CPU a los largos; <b>Round Robin</b> da buena respuesta a costa de cambios de contexto, y su cuanto es un dilema entre capacidad de respuesta y desperdicio; las <b>prioridades</b> protegen lo urgente pero necesitan <b>envejecimiento</b> contra la inanición; y <b>MLFQ</b> aprende mirando cómo se porta cada proceso. Linux y Windows combinan todo esto con pesos, plazos y prioridades dinámicas, y reparten en una cola por núcleo con afinidad y balanceo. No hay un planificador óptimo para todo: cada algoritmo elige qué métrica sacrificar.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia hay entre el tiempo de espera y el de respuesta?</summary><p>La espera es todo el tiempo que el proceso pasó listo sin correr, desde que llegó hasta que terminó. La respuesta es solo hasta la primera vez que corre. Con FCFS son iguales; con Round Robin la respuesta es mucho menor que la espera.</p></details><details><summary>¿Por qué SRTF da la menor espera promedio de la carga A–E y por qué no se usa tal cual?</summary><p>Porque dejar pasar primero al que le falta menos reduce la espera acumulada de todos (6,6 ms de promedio). No se usa tal cual porque el núcleo no conoce la ráfaga que le queda a cada proceso, solo puede estimarla, y porque los procesos largos pueden sufrir inanición.</p></details><details><summary>Con la carga A–E y Round Robin, ¿qué pasa con la respuesta y con los cambios de proceso al pasar el cuanto de 2 a 4 ms?</summary><p>La respuesta empeora, de 2,8 a 6,0 ms, y los cambios bajan de 13 a 8. El retorno promedio sigue en 18,6 ms.</p></details><details><summary>¿Cómo evita el envejecimiento la inanición?</summary><p>Sube poco a poco la prioridad de un proceso que lleva mucho tiempo esperando, hasta que se vuelve el más urgente y corre.</p></details><details><summary>Un proceso pide E/S justo antes de agotar su cuanto una y otra vez. ¿Qué gana en MLFQ y cómo se le frena?</summary><p>Se queda siempre en la cola más alta y se lleva casi toda la CPU. Se le frena contando el tiempo total que lleva en una cola, se bloquee o no, y bajándolo de cola cuando suma un cuanto.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un planificador de reparto proporcional como el <i>lottery scheduling</i> y cómo se compara con CFS?<small>Pista: busca «lottery scheduling Waldspurger stride scheduling».</small></li><li>¿Cómo se divide el tiempo entre contenedores con los <i>cgroups</i> de CPU (<code>cpu.weight</code> y <code>cpu.max</code>)?<small>Pista: busca «cgroup v2 cpu.weight cpu.max».</small></li><li>¿Por qué los planificadores de tiempo real usan prioridades fijas y qué garantiza <i>Rate Monotonic</i> sobre los plazos?<small>Pista: busca «rate monotonic Liu Layland utilization bound».</small></li><li>¿Cómo decide un procesador con núcleos de rendimiento y de eficiencia, como los híbridos de Intel y Apple, en cuál núcleo poner cada hilo?<small>Pista: busca «Intel Thread Director hybrid scheduler».</small></li><li>¿Qué son los planificadores en espacio de usuario que Linux permite cargar con <code>sched_ext</code>?<small>Pista: busca «Linux sched_ext eBPF scheduler».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-mlfq.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Scheduling: Introduction» y «Multi-Level Feedback Queue» <small>el capítulo de MLFQ del libro, con las cinco reglas y el problema del tramposo, en inglés</small></a><a class="vid" href="https://docs.kernel.org/scheduler/sched-design-CFS.html" target="_blank" rel="noopener">Documentación del núcleo Linux: CFS Scheduler <small>el diseño de CFS contado por sus autores, en inglés</small></a><a class="vid" href="https://docs.kernel.org/scheduler/sched-eevdf.html" target="_blank" rel="noopener">Documentación del núcleo Linux: EEVDF Scheduler <small>el planificador que lo reemplazó en la versión 6.6, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities" target="_blank" rel="noopener">Microsoft Learn: Scheduling Priorities <small>los niveles de prioridad de Windows y su aumento dinámico, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="05-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const NOM=['A','B','C','D','E'];
+const CARGA=[[0,8,3],[1,4,1],[2,9,4],[3,5,2],[4,2,5]];
+const CONV=[[0,24,3],[1,2,1],[2,2,4],[3,1,2],[4,3,5]];
+const NA={fcfs:'FCFS',sjf:'SJF',srtf:'SRTF',prio:'Prioridad sin expropiar',prioe:'Prioridad con expropiación',rr:'Round Robin'};
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function sim(P,alg,q){
+  const n=P.length,rem=P.map(p=>p[1]),lle=P.map(p=>p[0]),pri=P.map(p=>p[2]);
+  const agr=Array(n).fill(false),cola=[],seg=[],pri1=Array(n).fill(null),fin=Array(n).fill(null);
+  let t=0,hecho=0,act=null;
+  const ord=[...Array(n).keys()].sort((a,b)=>lle[a]-lle[b]||a-b);
+  function llegan(h){ord.forEach(i=>{if(!agr[i]&&lle[i]<=h){agr[i]=true;cola.push(i);}});}
+  function push(i,a,b){if(pri1[i]===null)pri1[i]=a;const u=seg[seg.length-1];if(u&&u[0]===i&&u[2]===a)u[2]=b;else seg.push([i,a,b]);}
+  function minimo(L,k){return L.reduce((m,i)=>{const a=k(i),b=k(m);for(let j=0;j<a.length;j++){if(a[j]<b[j])return i;if(a[j]>b[j])return m;}return m;},L[0]);}
+  while(hecho<n){
+    const listos=[...Array(n).keys()].filter(i=>lle[i]<=t&&rem[i]>0);
+    if(alg==='rr'){
+      llegan(t);
+      if(!cola.length){t=Math.min(...[...Array(n).keys()].filter(i=>rem[i]>0).map(i=>lle[i]));continue;}
+      const i=cola.shift(),d=Math.min(q,rem[i]);
+      llegan(t+d);push(i,t,t+d);t+=d;rem[i]-=d;
+      if(rem[i]===0){fin[i]=t;hecho++;}else cola.push(i);
+      continue;
+    }
+    if(!listos.length){t=Math.min(...[...Array(n).keys()].filter(i=>rem[i]>0).map(i=>lle[i]));continue;}
+    let i,d;
+    if(alg==='fcfs'){i=minimo(listos,i=>[lle[i],i]);d=rem[i];}
+    else if(alg==='sjf'){i=minimo(listos,i=>[P[i][1],lle[i],i]);d=rem[i];}
+    else if(alg==='prio'){i=minimo(listos,i=>[pri[i],lle[i],i]);d=rem[i];}
+    else if(alg==='srtf'){i=minimo(listos,i=>[rem[i],i===act?0:1,lle[i],i]);d=1;}
+    else{i=minimo(listos,i=>[pri[i],i===act?0:1,lle[i],i]);d=1;}
+    push(i,t,t+d);act=i;t+=d;rem[i]-=d;
+    if(rem[i]===0){fin[i]=t;hecho++;}
+  }
+  const ret=P.map((p,i)=>fin[i]-p[0]),esp=P.map((p,i)=>ret[i]-p[1]),res=P.map((p,i)=>pri1[i]-p[0]);
+  const m=v=>v.reduce((a,b)=>a+b,0)/n;
+  let cam=0;for(let k=1;k<seg.length;k++)if(seg[k][0]!==seg[k-1][0])cam++;
+  return {seg,ret,esp,res,mret:m(ret),mesp:m(esp),mres:m(res),cam,total:fin.reduce((a,b)=>Math.max(a,b),0)};
+}
+function leer(){
+  return NOM.map((_,i)=>{
+    const g=k=>Math.max(k==='l'?0:1,Math.round(+$('#c05l1-'+k+i).value||0));
+    return [g('l'),g('r'),g('p')];
+  });
+}
+function filas(c){
+  $('#c05l1-filas').innerHTML=NOM.map((n,i)=>'<tr><td><span class="so5a-ch so5a-c'+n.toLowerCase()+'">'+n+'</span></td>'+
+   '<td><input type="number" id="c05l1-l'+i+'" min="0" max="60" value="'+c[i][0]+'" aria-label="Llegada de '+n+'"></td>'+
+   '<td><input type="number" id="c05l1-r'+i+'" min="1" max="60" value="'+c[i][1]+'" aria-label="Ráfaga de '+n+'"></td>'+
+   '<td><input type="number" id="c05l1-p'+i+'" min="1" max="9" value="'+c[i][2]+'" aria-label="Prioridad de '+n+'"></td>'+
+   '<td id="c05l1-t'+i+'"></td><td id="c05l1-e'+i+'"></td><td id="c05l1-s'+i+'"></td></tr>').join('')+
+   '<tr class="prom"><td>Promedio</td><td></td><td></td><td></td><td id="c05l1-tm"></td><td id="c05l1-em"></td><td id="c05l1-sm"></td></tr>';
+  raiz.querySelectorAll('#c05l1-filas input').forEach(e=>e.addEventListener('input',calc));
+}
+function calc(){
+  const P=leer(),alg=$('#c05l1-alg').value,q=Math.min(100,Math.max(1,Math.round(+$('#c05l1-q').value||1)));
+  $('#c05l1-qw').hidden=alg!=='rr';
+  const r=sim(P,alg,q),T=r.total;
+  $('#c05l1-g').innerHTML=r.seg.map(s=>'<span class="so5a-c'+NOM[s[0]].toLowerCase()+'" style="left:'+(s[1]/T*100)+'%;width:'+((s[2]-s[1])/T*100)+'%">'+((s[2]-s[1])/T>0.025?NOM[s[0]]:'')+'</span>').join('');
+  const paso=T>60?10:T>30?4:2;let e='';
+  for(let t=0;t<=T;t+=paso)e+='<i style="left:'+(t/T*100)+'%">'+t+'</i>';
+  $('#c05l1-esc').innerHTML=e;
+  NOM.forEach((_,i)=>{$('#c05l1-t'+i).textContent=r.ret[i];$('#c05l1-e'+i).textContent=r.esp[i];$('#c05l1-s'+i).textContent=r.res[i];});
+  $('#c05l1-tm').textContent=nf(r.mret,1);$('#c05l1-em').textContent=nf(r.mesp,1);$('#c05l1-sm').textContent=nf(r.mres,1);
+  // comparación con las demás políticas
+  const todos=['fcfs','sjf','srtf','prio','prioe','rr'].map(a=>[a,sim(P,a,q)]);
+  const mejorE=todos.reduce((a,b)=>b[1].mesp<a[1].mesp-1e-9?b:a),mejorR=todos.reduce((a,b)=>b[1].mres<a[1].mres-1e-9?b:a);
+  let m=NA[alg]+(alg==='rr'?' (cuanto '+q+' ms)':'')+': retorno '+nf(r.mret,1)+' ms, espera '+nf(r.mesp,1)+' ms, respuesta '+nf(r.mres,1)+' ms y '+r.cam+' cambios de proceso. ';
+  m+='Con esta carga, la menor espera es la de '+NA[mejorE[0]]+' ('+nf(mejorE[1].mesp,1)+' ms) y la menor respuesta, la de '+NA[mejorR[0]]+' ('+nf(mejorR[1].mres,1)+' ms). ';
+  const sjf=todos[2][1],fc=todos[0][1];
+  if(fc.mesp>sjf.mesp+1e-9)m+='El efecto convoy: FCFS espera '+nf(fc.mesp,1)+' ms contra '+nf(sjf.mesp,1)+' ms de SRTF: los procesos cortos se quedan detrás del largo. ';
+  const prE=todos[3][1];
+  if(alg.indexOf('prio')===0){const k=r.ret.indexOf(Math.max(...r.ret));m+='Quien más espera es '+NOM[k]+', con retorno de '+r.ret[k]+' ms. ';}
+  $('#c05l1-out').innerHTML='<span>'+m+'</span>';
+}
+filas(CARGA);
+$('#c05l1-alg').addEventListener('change',calc);
+$('#c05l1-q').addEventListener('input',calc);
+$('#c05l1-reset').addEventListener('click',()=>{filas(CARGA);$('#c05l1-alg').value='rr';$('#c05l1-q').value=2;calc();});
+$('#c05l1-conv').addEventListener('click',()=>{filas(CONV);$('#c05l1-alg').value='fcfs';calc();});
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="05-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const P=[[0,8],[1,4],[2,9],[3,5],[4,2]],NOM='ABCDE';
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function rr(q){
+  const n=5,rem=P.map(p=>p[1]),lle=P.map(p=>p[0]),agr=Array(n).fill(false),cola=[],seg=[],pri=Array(n).fill(null),fin=Array(n).fill(0);
+  let t=0,h=0;
+  const llegan=x=>{for(let i=0;i<n;i++)if(!agr[i]&&lle[i]<=x){agr[i]=true;cola.push(i);}};
+  while(h<n){
+    llegan(t);const i=cola.shift(),d=Math.min(q,rem[i]);llegan(t+d);
+    if(pri[i]===null)pri[i]=t;
+    const u=seg[seg.length-1];if(u&&u[0]===i&&u[2]===t)u[2]=t+d;else seg.push([i,t,t+d]);
+    t+=d;rem[i]-=d;if(rem[i]===0){fin[i]=t;h++;}else cola.push(i);
+  }
+  let cam=0;for(let k=1;k<seg.length;k++)if(seg[k][0]!==seg[k-1][0])cam++;
+  const m=f=>[0,1,2,3,4].reduce((a,i)=>a+f(i),0)/n;
+  return {seg,cam,res:m(i=>pri[i]-lle[i]),ret:m(i=>fin[i]-lle[i])};
+}
+const BARRIDO=[];for(let q=1;q<=100;q++)BARRIDO.push(rr(q));
+function calc(){
+  const q=+$('#c05l2-q').value,cs=+$('#c05l2-c').value/100;
+  $('#c05l2-q-o').textContent=q+' ms';$('#c05l2-c-o').textContent=nf(cs,2)+' ms';
+  const r=BARRIDO[q-1],perd=r.cam*cs/(28+r.cam*cs)*100;
+  let h='';
+  r.seg.forEach((s,k)=>{
+    h+='<span class="c'+NOM[s[0]].toLowerCase()+'" style="left:'+(s[1]/28*100)+'%;width:'+((s[2]-s[1])/28*100)+'%">'+((s[2]-s[1])/28>0.03?NOM[s[0]]:'')+'</span>';
+  });
+  $('#c05l2-g').innerHTML=h;
+  $('#c05l2-k1').textContent=nf(r.res,1)+' ms';$('#c05l2-k2').textContent=nf(r.ret,1)+' ms';
+  $('#c05l2-k3').textContent=r.cam;
+  const k4=$('#c05l2-k4');k4.textContent=nf(perd,1)+' %';k4.classList.toggle('warn',perd>10);
+  // gráfica de barrido
+  const W=640,H=200,L=44,R=44,T=12,B=26,mx=Math.max(...BARRIDO.map(b=>b.res));
+  const xq=v=>L+(Math.log(v)/Math.log(100))*(W-L-R);
+  const pr=BARRIDO.map((b,i)=>b.res),po=BARRIDO.map(b=>b.cam*cs/(28+b.cam*cs)*100);
+  const my=Math.max(10,Math.ceil(Math.max(...po)/10)*10);
+  const yr=v=>H-B-v/mx*(H-B-T),yo=v=>H-B-v/my*(H-B-T);
+  const pl=(a,y)=>a.map((v,i)=>xq(i+1).toFixed(1)+','+y(v).toFixed(1)).join(' ');
+  let s='<line class="e" x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'"/>';
+  [1,10,100].forEach(v=>{s+='<text x="'+xq(v)+'" y="'+(H-8)+'" text-anchor="middle">'+v+' ms</text>';});
+  s+='<text x="'+(L-6)+'" y="'+(T+8)+'" text-anchor="end">'+nf(mx,0)+' ms</text><text x="'+(L-6)+'" y="'+(H-B)+'" text-anchor="end">0</text>';
+  s+='<text x="'+(W-R+6)+'" y="'+(T+8)+'">'+my+' %</text><text x="'+(W-R+6)+'" y="'+(H-B)+'">0</text>';
+  s+='<polyline class="r" points="'+pl(pr,yr)+'"/><polyline class="o" points="'+pl(po,yo)+'"/>';
+  s+='<line class="m" x1="'+xq(q)+'" y1="'+T+'" x2="'+xq(q)+'" y2="'+(H-B)+'"/>';
+  $('#c05l2-svg').innerHTML=s;
+  let m='Con cuanto de '+q+' ms: respuesta '+nf(r.res,1)+' ms, retorno '+nf(r.ret,1)+' ms y '+r.cam+' cambios, que a '+nf(cs,2)+' ms cada uno gastan el '+nf(perd,1)+' % de la CPU. ';
+  if(q>=9)m+='Con 9 ms o más, ninguna ráfaga de la carga (la mayor es de 9 ms) se parte: Round Robin es exactamente FCFS, con respuesta de 11,4 ms. ';
+  else if(q<=2)m+='Un cuanto corto da la mejor respuesta, pero cada milisegundo de trabajo paga un cambio de contexto. ';
+  if(r.ret.toFixed(1)==='18.6')m+='El retorno promedio no se movió (18,6 ms): el cuanto reparte el mismo trabajo, solo cambia quién espera cuándo. ';
+  $('#c05l2-out').innerHTML='<span>'+m+'</span>';
+  raiz.querySelectorAll('[data-q]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.q===q)));
+}
+raiz.querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',()=>{$('#c05l2-q').value=b.dataset.q;calc();}));
+$('#c05l2-q').addEventListener('input',calc);$('#c05l2-c').addEventListener('input',calc);
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="05-lab-3"]');
+const $=s=>raiz.querySelector(s);
+const Q=[2,4,8],T=80;
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function sim(ni,S,tram,cont){
+  const P=[];
+  for(let i=0;i<ni;i++)P.push({n:ni>1?'Interactivo '+(i+1):'Interactivo',tipo:'I',lv:0,uq:0,ul:0,burst:1,wake:-1,io:3,cpu:0});
+  P.push({n:'Cálculo',tipo:'C',lv:0,uq:0,ul:0,burst:1e9,wake:-1,io:0,cpu:0});
+  if(tram)P.push({n:'Tramposo',tipo:'T',lv:0,uq:0,ul:0,burst:Q[0]-1,wake:-1,io:1,cpu:0});
+  const cola=[[],[],[]];P.forEach((p,i)=>cola[0].push(i));
+  const tl=P.map(()=>[]);const ref=[];const esperas=[];let corr=null;const lis=P.map(()=>-1);
+  for(let t=0;t<T;t++){
+    P.forEach((p,i)=>{if(p.wake===t){p.wake=-1;p.uq=0;p.burst=p.tipo==='T'?Math.max(1,Q[p.lv]-1):1;cola[p.lv].push(i);lis[i]=t;}});
+    if(S>0&&t>0&&t%S===0){
+      ref.push(t);
+      P.forEach(p=>{p.lv=0;p.ul=0;});
+      const run=corr;const en=[0,1,2].flatMap(l=>cola[l]);
+      cola[0]=[];cola[1]=[];cola[2]=[];
+      en.forEach(i=>cola[0].push(i));
+      if(run!==null&&!en.includes(run)){}
+    }
+    let l=cola.findIndex(c=>c.length>0);
+    if(l<0){P.forEach((p,i)=>tl[i].push(p.wake>=0?'b':'-'));corr=null;continue;}
+    const i=cola[l][0];corr=i;
+    const p=P[i];
+    if(lis[i]>=0){if(p.tipo==='I')esperas.push(t-lis[i]);lis[i]=-1;}
+    P.forEach((q,k)=>tl[k].push(k===i?'q'+l:(q.wake>=0?'b':'-')));
+    p.cpu++;p.uq++;p.ul++;p.burst--;
+    if(p.burst<=0&&p.tipo!=='C'){
+      cola[l].shift();p.wake=t+1+p.io;
+      if(cont&&p.ul>=Q[p.lv]&&p.lv<2){p.lv++;p.ul=0;}
+      if(!cont)p.ul=0;
+    }else if(p.uq>=Q[p.lv]||(cont&&p.ul>=Q[p.lv])){
+      cola[l].shift();p.uq=0;
+      if(p.lv<2){p.lv++;p.ul=0;}
+      cola[p.lv].push(i);
+    }
+  }
+  return {P,tl,ref,esperas};
+}
+function calc(){
+  const ni=+$('#c05l3-ni').value,S=+$('#c05l3-s').value,tram=$('#c05l3-t').checked,cont=$('#c05l3-a').checked;
+  $('#c05l3-ni-o').textContent=ni;$('#c05l3-s-o').textContent=S?S+' ms':'nunca';
+  const r=sim(ni,S,tram,cont);
+  let h='';
+  r.P.forEach((p,i)=>{
+    h+='<div class="so5c-fila"><span>'+p.n+'</span><div class="so5c-cel">'+r.tl[i].map((c,t)=>'<i class="'+(c[0]==='q'?c:c==='b'?'bq':'')+(r.ref.includes(t)?' rf':'')+'"></i>').join('')+'</div><span class="so5c-pc">'+nf(p.cpu/T*100,0)+' %</span></div>';
+  });
+  $('#c05l3-filas').innerHTML=h;
+  const C=r.P.find(p=>p.tipo==='C'),Tr=r.P.find(p=>p.tipo==='T');
+  const eP=r.esperas.length?r.esperas.reduce((a,b)=>a+b,0)/r.esperas.length:0;
+  let m='En 80 ms, el proceso de cálculo recibe el '+nf(C.cpu/T*100,0)+' % de la CPU y cada interactivo espera en promedio '+nf(eP,1)+' ms desde que despierta hasta que corre. ';
+  if(C.cpu===0)m+='El de cálculo no corrió ni un milisegundo: los interactivos llenan Q0 y se muere de inanición. Activa el refuerzo de prioridad. ';
+  else if(C.cpu/T<0.15&&S===0)m+='El de cálculo casi no corre: está en Q2 y lo que llega a Q0 siempre pasa primero. ';
+  if(S>0&&C.cpu>0)m+='Con refuerzo cada '+S+' ms, el de cálculo vuelve a Q0 y tiene su turno. ';
+  if(Tr){
+    const pt=Tr.cpu/T*100;
+    m+='El tramposo se queda con el '+nf(pt,0)+' % de la CPU'+(cont?', y con la regla anti-trampa baja de cola aunque se bloquee. ':': pide E/S antes de agotar el cuanto y nunca baja de Q0. ');
+  }
+  $('#c05l3-out').innerHTML='<span>'+m+'</span>';
+}
+['#c05l3-ni','#c05l3-s'].forEach(s=>$(s).addEventListener('input',calc));
+['#c05l3-t','#c05l3-a'].forEach(s=>$(s).addEventListener('change',calc));
+calc();
+})();
+</script>
+</body>
+</html>

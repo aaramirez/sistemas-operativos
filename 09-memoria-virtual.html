@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Memoria virtual · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="memoria-virtual">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 09 DE 14</span><h1>Memoria virtual y paginación</h1><p class="lede">Cada proceso cree que tiene una memoria enorme, continua y solo suya, que empieza en la dirección 0. La memoria real es una sola, pequeña y compartida por todos. Este capítulo desarma ese truco: cómo el hardware traduce cada dirección que el programa escribe en la dirección verdadera, por qué la traducción se hace por páginas de 4 KiB, cómo se organizan las tablas para que no ocupen más que los datos y qué papel juega la TLB, la caché que hace que todo esto no cueste una fortuna.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>El problema: varios procesos, una sola memoria física</h2><div class="prose"><p>Hasta el capítulo 8 el sistema de juguete repartía el procesador y ordenaba el acceso a los datos compartidos. Falta la otra mitad de la ilusión: la memoria. En el <a href="03-procesos.html">capítulo 3</a> vimos que cada proceso tiene un espacio de direcciones con texto, datos, montículo y pila. Ahora hay que preguntarse dónde viven esos espacios en una memoria física que es una sola. Cada proceso tiene un número, su <b>PID</b> (<i>process identifier</i>, identificador de proceso): <code>init</code> es el 1, <code>consola</code> el 2 y <code>lista</code> el 3.</p></div><div class="analogia"><b>Imagínalo así</b><p>Imagina un edificio de oficinas con una sola planta física de 16 salas. Cada empresa del edificio tiene su propia numeración interna: «la sala 0» de una empresa es la recepción, y «la sala 0» de otra también. Nadie se confunde porque en la portería hay un directorio que traduce «empresa B, sala 2» a «sala 11 del edificio». A cada empresa le parece que tiene su propio edificio, y ninguna puede entrar a las salas de otra porque no tiene forma de nombrarlas. La memoria virtual es ese directorio.</p></div><div class="prose"><p>Sin esa traducción, los problemas aparecen enseguida:</p><ul><li><b>Colisiones.</b> Si cada programa se compilara para vivir en direcciones fijas de la memoria real, dos programas que quisieran las mismas direcciones no podrían correr a la vez. En el sistema de juguete, <code>consola</code> y <code>lista</code> esperan cargar su texto en 0x0000.</li><li><b>Protección.</b> Un error en un proceso (un puntero perdido) podría escribir en el código de otro o del núcleo. Aquí el hardware de <a href="https://aaramirez.github.io/arquitectura-del-computador/13-interrupciones-y-privilegios.html" target="_blank" rel="noopener">Arquitectura del computador</a> pone la MMU (<i>Memory Management Unit</i>, unidad de gestión de memoria) y los modos de privilegio, pero el sistema operativo decide qué se traduce a qué.</li><li><b>Tamaño.</b> Un programa podría necesitar más memoria que la instalada, o estar a medio cargar. La traducción permite que algunas direcciones no tengan, por ahora, ningún lugar físico (capítulo 10).</li></ul><p>Dos vocabularios que conviene fijar. Una <b>dirección virtual</b> (<i>virtual address</i>) es la que usa el programa y la que el procesador genera al ejecutar <code>lw</code> o <code>sw</code>. Una <b>dirección física</b> (<i>physical address</i>) es la que llega de verdad a los chips de memoria. El <b>espacio de direcciones</b> (<i>address space</i>) de un proceso es el conjunto de direcciones virtuales que puede usar.</p><p>En el sistema de juguete, las cifras son pequeñas a propósito: <b>64 KiB de memoria física, en 16 marcos de 4 KiB</b>, y direcciones virtuales de <b>16 bits</b>. Cada proceso ve el mismo mapa: texto desde 0x0000, datos desde 0x1000, montículo desde 0x2000 hacia arriba y pila desde 0xFFFF hacia abajo. La figura muestra a dos procesos con ese mapa idéntico sobre marcos distintos.</p></div><figure class="fig fig-esquema" id="09-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:860px" role="img" aria-label="Esquema de la memoria del sistema de juguete. A la izquierda, el espacio virtual de 16 páginas de la consola (PID 2), con las páginas 0, 1 y F mapeadas a los marcos 2, 3 y 4. A la derecha, el espacio virtual de lista (PID 3), con las páginas 0, 1, 2 y F mapeadas a los marcos 5, 9, 11 y 14. En el centro, los 16 marcos de la memoria física: los marcos 0 y 1 son del núcleo, los marcos 6, 7 y 8 son de init, y los marcos 10, 12, 13 y 15 están libres." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s091-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s091-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s091-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s091-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s091-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DOS ESPACIOS VIRTUALES PRIVADOS SOBRE UNA SOLA MEMORIA FÍSICA</text>
+<text x="100" y="52" class="t t-s t-b" text-anchor="middle">consola (PID 2)</text>
+<text x="450" y="52" class="t t-s t-b" text-anchor="middle">memoria física: 16 marcos</text>
+<text x="800" y="52" class="t t-s t-b" text-anchor="middle">lista (PID 3)</text>
+<rect x="30" y="62" width="140" height="22" rx="4" class="c-enl"/>
+<text x="100" y="78" class="t t-s t-b" text-anchor="middle">0x0 texto</text>
+<rect x="730" y="62" width="140" height="22" rx="4" class="c-apl"/>
+<text x="800" y="78" class="t t-s t-b" text-anchor="middle">0x0 texto</text>
+<rect x="30" y="86" width="140" height="22" rx="4" class="c-enl"/>
+<text x="100" y="102" class="t t-s t-b" text-anchor="middle">0x1 datos</text>
+<rect x="730" y="86" width="140" height="22" rx="4" class="c-apl"/>
+<text x="800" y="102" class="t t-s t-b" text-anchor="middle">0x1 datos</text>
+<rect x="30" y="110" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="126" class="t t-s t-m" text-anchor="middle">0x2 sin mapa</text>
+<rect x="730" y="110" width="140" height="22" rx="4" class="c-apl"/>
+<text x="800" y="126" class="t t-s t-b" text-anchor="middle">0x2 montículo</text>
+<rect x="30" y="134" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="150" class="t t-s t-m" text-anchor="middle">0x3 sin mapa</text>
+<rect x="730" y="134" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="150" class="t t-s t-m" text-anchor="middle">0x3 sin mapa</text>
+<rect x="30" y="158" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="174" class="t t-s t-m" text-anchor="middle">0x4 sin mapa</text>
+<rect x="730" y="158" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="174" class="t t-s t-m" text-anchor="middle">0x4 sin mapa</text>
+<rect x="30" y="182" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="198" class="t t-s t-m" text-anchor="middle">0x5 sin mapa</text>
+<rect x="730" y="182" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="198" class="t t-s t-m" text-anchor="middle">0x5 sin mapa</text>
+<rect x="30" y="206" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="222" class="t t-s t-m" text-anchor="middle">0x6 sin mapa</text>
+<rect x="730" y="206" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="222" class="t t-s t-m" text-anchor="middle">0x6 sin mapa</text>
+<rect x="30" y="230" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="246" class="t t-s t-m" text-anchor="middle">0x7 sin mapa</text>
+<rect x="730" y="230" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="246" class="t t-s t-m" text-anchor="middle">0x7 sin mapa</text>
+<rect x="30" y="254" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="270" class="t t-s t-m" text-anchor="middle">0x8 sin mapa</text>
+<rect x="730" y="254" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="270" class="t t-s t-m" text-anchor="middle">0x8 sin mapa</text>
+<rect x="30" y="278" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="294" class="t t-s t-m" text-anchor="middle">0x9 sin mapa</text>
+<rect x="730" y="278" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="294" class="t t-s t-m" text-anchor="middle">0x9 sin mapa</text>
+<rect x="30" y="302" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="318" class="t t-s t-m" text-anchor="middle">0xA sin mapa</text>
+<rect x="730" y="302" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="318" class="t t-s t-m" text-anchor="middle">0xA sin mapa</text>
+<rect x="30" y="326" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="342" class="t t-s t-m" text-anchor="middle">0xB sin mapa</text>
+<rect x="730" y="326" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="342" class="t t-s t-m" text-anchor="middle">0xB sin mapa</text>
+<rect x="30" y="350" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="366" class="t t-s t-m" text-anchor="middle">0xC sin mapa</text>
+<rect x="730" y="350" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="366" class="t t-s t-m" text-anchor="middle">0xC sin mapa</text>
+<rect x="30" y="374" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="390" class="t t-s t-m" text-anchor="middle">0xD sin mapa</text>
+<rect x="730" y="374" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="390" class="t t-s t-m" text-anchor="middle">0xD sin mapa</text>
+<rect x="30" y="398" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="100" y="414" class="t t-s t-m" text-anchor="middle">0xE sin mapa</text>
+<rect x="730" y="398" width="140" height="22" rx="4" class="caja apagado"/>
+<text x="800" y="414" class="t t-s t-m" text-anchor="middle">0xE sin mapa</text>
+<rect x="30" y="422" width="140" height="22" rx="4" class="c-enl"/>
+<text x="100" y="438" class="t t-s t-b" text-anchor="middle">0xF pila</text>
+<rect x="730" y="422" width="140" height="22" rx="4" class="c-apl"/>
+<text x="800" y="438" class="t t-s t-b" text-anchor="middle">0xF pila</text>
+<rect x="360" y="62" width="180" height="22" rx="4" class="c-fis"/>
+<text x="450" y="78" class="t t-s t-b" text-anchor="middle">marco 0 · núcleo</text>
+<rect x="360" y="86" width="180" height="22" rx="4" class="c-fis"/>
+<text x="450" y="102" class="t t-s t-b" text-anchor="middle">marco 1 · núcleo</text>
+<rect x="360" y="110" width="180" height="22" rx="4" class="c-enl"/>
+<text x="450" y="126" class="t t-s t-b" text-anchor="middle">marco 2 · consola</text>
+<rect x="360" y="134" width="180" height="22" rx="4" class="c-enl"/>
+<text x="450" y="150" class="t t-s t-b" text-anchor="middle">marco 3 · consola</text>
+<rect x="360" y="158" width="180" height="22" rx="4" class="c-enl"/>
+<text x="450" y="174" class="t t-s t-b" text-anchor="middle">marco 4 · consola</text>
+<rect x="360" y="182" width="180" height="22" rx="4" class="c-apl"/>
+<text x="450" y="198" class="t t-s t-b" text-anchor="middle">marco 5 · lista</text>
+<rect x="360" y="206" width="180" height="22" rx="4" class="c-tra"/>
+<text x="450" y="222" class="t t-s t-b" text-anchor="middle">marco 6 · init</text>
+<rect x="360" y="230" width="180" height="22" rx="4" class="c-tra"/>
+<text x="450" y="246" class="t t-s t-b" text-anchor="middle">marco 7 · init</text>
+<rect x="360" y="254" width="180" height="22" rx="4" class="c-tra"/>
+<text x="450" y="270" class="t t-s t-b" text-anchor="middle">marco 8 · init</text>
+<rect x="360" y="278" width="180" height="22" rx="4" class="c-apl"/>
+<text x="450" y="294" class="t t-s t-b" text-anchor="middle">marco 9 · lista</text>
+<rect x="360" y="302" width="180" height="22" rx="4" class="caja apagado"/>
+<text x="450" y="318" class="t t-s t-m" text-anchor="middle">marco 10 · libre</text>
+<rect x="360" y="326" width="180" height="22" rx="4" class="c-apl"/>
+<text x="450" y="342" class="t t-s t-b" text-anchor="middle">marco 11 · lista</text>
+<rect x="360" y="350" width="180" height="22" rx="4" class="caja apagado"/>
+<text x="450" y="366" class="t t-s t-m" text-anchor="middle">marco 12 · libre</text>
+<rect x="360" y="374" width="180" height="22" rx="4" class="caja apagado"/>
+<text x="450" y="390" class="t t-s t-m" text-anchor="middle">marco 13 · libre</text>
+<rect x="360" y="398" width="180" height="22" rx="4" class="c-apl"/>
+<text x="450" y="414" class="t t-s t-b" text-anchor="middle">marco 14 · lista</text>
+<rect x="360" y="422" width="180" height="22" rx="4" class="caja apagado"/>
+<text x="450" y="438" class="t t-s t-m" text-anchor="middle">marco 15 · libre</text>
+<path d="M170 73.0 C265 73.0 265 121.0 358 121.0" class="ln s-enl" marker-end="url(#s091-enl)" style="stroke-width:1.6"/>
+<path d="M170 97.0 C265 97.0 265 145.0 358 145.0" class="ln s-enl" marker-end="url(#s091-enl)" style="stroke-width:1.6"/>
+<path d="M170 433.0 C265 433.0 265 169.0 358 169.0" class="ln s-enl" marker-end="url(#s091-enl)" style="stroke-width:1.6"/>
+<path d="M730 73.0 C635 73.0 635 193.0 542 193.0" class="ln s-apl" marker-end="url(#s091-apl)" style="stroke-width:1.6"/>
+<path d="M730 97.0 C635 97.0 635 289.0 542 289.0" class="ln s-apl" marker-end="url(#s091-apl)" style="stroke-width:1.6"/>
+<path d="M730 121.0 C635 121.0 635 337.0 542 337.0" class="ln s-apl" marker-end="url(#s091-apl)" style="stroke-width:1.6"/>
+<path d="M730 433.0 C635 433.0 635 409.0 542 409.0" class="ln s-apl" marker-end="url(#s091-apl)" style="stroke-width:1.6"/>
+<text x="450" y="466" class="t t-s t-m" text-anchor="middle">Los dos procesos usan las mismas direcciones virtuales (0x0000, 0x1000, 0xF000) y nunca chocan.</text>
+</svg></div><figcaption><b>Dos espacios virtuales privados sobre una sola memoria física.</b> A la izquierda, las 16 páginas de <code>consola</code> (PID 2), con tres mapeadas: texto (0x0), datos (0x1) y pila (0xF). A la derecha, las de <code>lista</code> (PID 3), con cuatro: texto, datos, montículo (0x2) y pila. En el centro, los 16 marcos: los dos primeros son del núcleo, tres son de <code>init</code>, tres de <code>consola</code>, cuatro de <code>lista</code> y cuatro están libres. Cada flecha sale de una página y llega al marco que la guarda. Las páginas grises no tienen marco: tocarlas produce un fallo. Se dibujan todas las páginas válidas ya cargadas; con la paginación bajo demanda (capítulo 10), al arrancar solo estarían en memoria dos de ellas y las demás se traerían al tocarlas.</figcaption></figure></section>
+<section><h2>Registros base y límite, segmentación y fragmentación externa</h2><div class="prose"><p>La solución más simple, de los años sesenta, es darle a cada proceso un bloque contiguo de memoria física y dos registros: <b>base</b> (<i>base</i>), donde empieza el bloque, y <b>límite</b> (<i>limit</i>), cuánto mide. Cada dirección virtual se suma a la base y, antes, se compara con el límite; si lo pasa, el hardware lanza una excepción. Es barato (una suma y una comparación) y protege: el proceso no puede nombrar nada fuera de su bloque.</p><p>Tiene dos defectos. El bloque tiene que ser tan grande como el proceso necesita en el peor caso, aunque entre la pila y el montículo haya un enorme hueco sin usar. Y a medida que los procesos nacen y mueren, la memoria queda llena de huecos de tamaños distintos: es la <b>fragmentación externa</b> (<i>external fragmentation</i>). Puede haber 4 casillas libres en total y no poder ubicar un proceso de 3, porque las libres están en huecos de 2, 1 y 1. Se puede <b>compactar</b> (mover los procesos para juntar los huecos), pero cuesta copiar toda la memoria.</p><p>La <b>segmentación</b> (<i>segmentation</i>) mejora lo primero: en lugar de un solo par base-límite por proceso, hay uno por <b>segmento</b> (texto, datos, pila), de modo que cada uno mide lo que necesita y la pila puede crecer sin arrastrar al resto. El procesador x86 de 16 bits y de 32 bits la usó a fondo; en x86-64 casi desapareció. El problema de fondo sigue: los segmentos tienen tamaños distintos y siguen fragmentando.</p></div><figure class="fig fig-comparacion" id="09-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:800px" role="img" aria-label="Comparación de tres maneras de repartir la memoria, con 12 casillas iguales. Base y límite: núcleo 1, P1 3, libre 2, P2 3, libre 1, P3 1, libre 1; hay 4 casillas libres pero el hueco más grande es de 2, y un proceso nuevo de 3 no cabe (fragmentación externa). Segmentación: las mismas casillas ocupadas por segmentos de varios tamaños con huecos sueltos, con el mismo problema. Paginación: 12 marcos de tamaño fijo, ocupados por páginas de varios procesos mezcladas; un proceso nuevo de 3 páginas entra en cualquier marco libre y solo se desperdicia parte de la última página (fragmentación interna)." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s092-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s092-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s092-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s092-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s092-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">TRES MANERAS DE REPARTIR LA MEMORIA: DÓNDE QUEDA EL DESPERDICIO</text>
+<text x="140" y="52" class="t t-s t-b" text-anchor="middle">Base y límite</text>
+<text x="140" y="67" class="t t-s t-m" text-anchor="middle">un bloque contiguo por proceso</text>
+<rect x="40" y="78" width="200" height="26" rx="4" class="c-fis"/>
+<text x="140" y="95.0" class="t t-s t-b" text-anchor="middle">núcleo</text>
+<rect x="40" y="106" width="200" height="82" rx="4" class="c-enl"/>
+<text x="140" y="151.0" class="t t-s t-b" text-anchor="middle">P1</text>
+<rect x="40" y="190" width="200" height="54" rx="4" class="caja apagado"/>
+<text x="140" y="221.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="40" y="246" width="200" height="82" rx="4" class="c-apl"/>
+<text x="140" y="291.0" class="t t-s t-b" text-anchor="middle">P2</text>
+<rect x="40" y="330" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="140" y="347.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="40" y="358" width="200" height="26" rx="4" class="c-tra"/>
+<text x="140" y="375.0" class="t t-s t-b" text-anchor="middle">P3</text>
+<rect x="40" y="386" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="140" y="403.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<text x="140" y="436" class="t t-s t-m" text-anchor="middle">4 libres, hueco máximo 2: P4 (3) no entra</text>
+<text x="430" y="52" class="t t-s t-b" text-anchor="middle">Segmentación</text>
+<text x="430" y="67" class="t t-s t-m" text-anchor="middle">un bloque por segmento</text>
+<rect x="330" y="78" width="200" height="26" rx="4" class="c-fis"/>
+<text x="430" y="95.0" class="t t-s t-b" text-anchor="middle">núcleo</text>
+<rect x="330" y="106" width="200" height="54" rx="4" class="c-enl"/>
+<text x="430" y="137.0" class="t t-s t-b" text-anchor="middle">P1 texto</text>
+<rect x="330" y="162" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="430" y="179.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="330" y="190" width="200" height="26" rx="4" class="c-apl"/>
+<text x="430" y="207.0" class="t t-s t-b" text-anchor="middle">P2 pila</text>
+<rect x="330" y="218" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="430" y="235.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="330" y="246" width="200" height="54" rx="4" class="c-enl"/>
+<text x="430" y="277.0" class="t t-s t-b" text-anchor="middle">P1 datos</text>
+<rect x="330" y="302" width="200" height="54" rx="4" class="c-apl"/>
+<text x="430" y="333.0" class="t t-s t-b" text-anchor="middle">P2 datos</text>
+<rect x="330" y="358" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="430" y="375.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="330" y="386" width="200" height="26" rx="4" class="c-tra"/>
+<text x="430" y="403.0" class="t t-s t-b" text-anchor="middle">P3</text>
+<text x="430" y="436" class="t t-s t-m" text-anchor="middle">huecos sueltos: sigue sobrando espacio inútil</text>
+<text x="720" y="52" class="t t-s t-b" text-anchor="middle">Paginación</text>
+<text x="720" y="67" class="t t-s t-m" text-anchor="middle">marcos de tamaño fijo</text>
+<rect x="620" y="78" width="200" height="26" rx="4" class="c-fis"/>
+<text x="720" y="95.0" class="t t-s t-b" text-anchor="middle">núcleo</text>
+<rect x="620" y="106" width="200" height="26" rx="4" class="c-enl"/>
+<text x="720" y="123.0" class="t t-s t-b" text-anchor="middle">P1</text>
+<rect x="620" y="134" width="200" height="26" rx="4" class="c-apl"/>
+<text x="720" y="151.0" class="t t-s t-b" text-anchor="middle">P2</text>
+<rect x="620" y="162" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="720" y="179.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="620" y="190" width="200" height="26" rx="4" class="c-enl"/>
+<text x="720" y="207.0" class="t t-s t-b" text-anchor="middle">P1</text>
+<rect x="620" y="218" width="200" height="26" rx="4" class="c-tra"/>
+<text x="720" y="235.0" class="t t-s t-b" text-anchor="middle">P3</text>
+<rect x="620" y="246" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="720" y="263.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="620" y="274" width="200" height="26" rx="4" class="c-apl"/>
+<text x="720" y="291.0" class="t t-s t-b" text-anchor="middle">P2</text>
+<rect x="620" y="302" width="200" height="26" rx="4" class="caja apagado"/>
+<text x="720" y="319.0" class="t t-s t-m" text-anchor="middle">libre</text>
+<rect x="620" y="330" width="200" height="26" rx="4" class="c-enl"/>
+<text x="720" y="347.0" class="t t-s t-b" text-anchor="middle">P1</text>
+<rect x="620" y="358" width="200" height="26" rx="4" class="c-apl"/>
+<text x="720" y="375.0" class="t t-s t-b" text-anchor="middle">P2</text>
+<rect x="620" y="386" width="200" height="26" rx="4" class="c-tra"/>
+<text x="720" y="403.0" class="t t-s t-b" text-anchor="middle">P3</text>
+<text x="720" y="436" class="t t-s t-m" text-anchor="middle">P4 (3 páginas) entra en 3 marcos libres</text>
+<text x="450" y="458" class="t t-s t-b" text-anchor="middle">Con paginación el desperdicio es interno y pequeño: en promedio, media página por región.</text>
+</svg></div><figcaption><b>Tres maneras de repartir doce casillas iguales de memoria.</b> Con base y límite, cada proceso ocupa un bloque contiguo; las 4 casillas libres están en huecos de 2, 1 y 1, y un proceso de 3 no entra. Con segmentación, cada segmento es un bloque contiguo más chico, pero los huecos siguen apareciendo entre ellos. Con paginación, la memoria son marcos de tamaño fijo y las páginas de un proceso pueden estar en cualquier marco: un proceso de 3 páginas entra en tres marcos libres aunque no estén juntos.</figcaption></figure></section>
+<section><h2>Paginación: páginas, marcos y la traducción de direcciones</h2><div class="prose"><p>La idea que ganó es cortar todo en pedazos del mismo tamaño. La <b>paginación</b> (<i>paging</i>) divide el espacio virtual en <b>páginas</b> (<i>pages</i>) y la memoria física en <b>marcos</b> (<i>frames</i>) del mismo tamaño; hoy casi siempre de 4 KiB, que son 12 bits de dirección. Cualquier página cabe en cualquier marco, así que ya no hay fragmentación externa: un marco libre sirve para lo que sea.</p><p>Una dirección virtual se parte en dos. Los bits de arriba son el <b>número de página</b> (<i>virtual page number</i>, VPN) y los 12 de abajo, el <b>desplazamiento</b> (<i>offset</i>), la posición dentro de la página. La traducción solo cambia el número de página por el <b>número de marco</b> (<i>frame number</i>); el desplazamiento pasa intacto. En el sistema de juguete, de 16 bits, son 4 de página y 12 de desplazamiento: la dirección 0x2ABC es la página 0x2, desplazamiento 0xABC.</p><p>Para saber a qué marco va cada página, el sistema operativo mantiene por proceso una <b>tabla de páginas</b> (<i>page table</i>), un arreglo con una <b>entrada</b> (<i>page table entry</i>, PTE) por página. La de <code>lista</code> (PID 3) tiene 16 entradas, y solo cuatro son válidas:</p><div class="tbl"><table><thead><tr><th>Página</th><th>Para qué sirve</th><th>Marco</th><th>Permisos</th></tr></thead><tbody><tr><td>0x0</td><td>texto y la lista (0x0100)</td><td>5</td><td>lectura y ejecución</td></tr><tr><td>0x1</td><td>datos</td><td>9</td><td>lectura y escritura</td></tr><tr><td>0x2</td><td>montículo</td><td>11</td><td>lectura y escritura</td></tr><tr><td>0xF</td><td>pila</td><td>14</td><td>lectura y escritura</td></tr></tbody></table></div><p>Con esa tabla, <code>lw t0, 0(a0)</code> con <code>a0</code> = 0x2ABC se traduce así: página 0x2, entrada con marco 0xB (11); la dirección física es 0xB000 + 0xABC = <b>0xBABC</b>. La figura sigue el recorrido; el programa nunca supo que su dato estaba en 0xBABC.</p></div><figure class="fig fig-flujo" id="09-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de una traducción de dirección en el sistema de juguete. Participantes: programa lista, MMU, tabla de páginas de PID 3 y memoria física. 1, el programa ejecuta lw con la dirección virtual 0x2ABC. 2, la MMU separa la página 0x2 y el desplazamiento 0xABC. 3, lee la entrada 2 de la tabla: marco 0xB, válida, lectura y escritura. 4, comprueba que el modo usuario puede leer. 5, arma la dirección física 0xB000 más 0xABC igual 0xBABC. 6, la memoria devuelve el dato. A la derecha, las fases: separar, consultar la tabla, comprobar permisos, acceder." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s093-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s093-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s093-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s093-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s093-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">TRADUCIR LA DIRECCIÓN 0x2ABC DE LISTA (PID 3), UN ACCESO A LA VEZ</text>
+<rect x="25.0" y="40" width="130" height="44" rx="6" class="c-apl"/>
+<text x="90" y="59" class="t t-s t-b" text-anchor="middle">Programa</text>
+<text x="90" y="75" class="t t-xs t-m" text-anchor="middle">lista, modo U</text>
+<line x1="90" y1="84" x2="90" y2="500" class="vida"/>
+<rect x="225.0" y="40" width="130" height="44" rx="6" class="c-fis"/>
+<text x="290" y="59" class="t t-s t-b" text-anchor="middle">MMU</text>
+<text x="290" y="75" class="t t-xs t-m" text-anchor="middle">hardware</text>
+<line x1="290" y1="84" x2="290" y2="500" class="vida"/>
+<rect x="425.0" y="40" width="130" height="44" rx="6" class="c-red"/>
+<text x="490" y="59" class="t t-s t-b" text-anchor="middle">Tabla de páginas</text>
+<text x="490" y="75" class="t t-xs t-m" text-anchor="middle">PID 3, 16 entradas</text>
+<line x1="490" y1="84" x2="490" y2="500" class="vida"/>
+<rect x="605.0" y="40" width="130" height="44" rx="6" class="c-enl"/>
+<text x="670" y="59" class="t t-s t-b" text-anchor="middle">Memoria</text>
+<text x="670" y="75" class="t t-xs t-m" text-anchor="middle">marcos de 4 KiB</text>
+<line x1="670" y1="84" x2="670" y2="500" class="vida"/>
+<line x1="94" y1="120" x2="286" y2="120" class="ln s-apl" marker-end="url(#s093-apl)" style="stroke-width:1.6"/>
+<text x="190" y="112" class="t t-s t-b k-apl" text-anchor="middle">① lw t0, 0(a0)</text>
+<text x="190" y="136" class="t t-s t-mono" text-anchor="middle">a0 = 0x2ABC</text>
+<text x="290" y="175" class="t t-s t-mono" text-anchor="middle">② página = 0x2ABC &gt;&gt; 12 = 0x2</text>
+<text x="290" y="192" class="t t-s t-mono" text-anchor="middle">desplazamiento = 0x2ABC &amp; 0xFFF = 0xABC</text>
+<line x1="294" y1="240" x2="486" y2="240" class="ln s-fis" marker-end="url(#s093-fis)" style="stroke-width:1.6"/>
+<text x="390" y="232" class="t t-s t-b k-fis" text-anchor="middle">③ lee la entrada 2</text>
+<line x1="486" y1="266" x2="294" y2="266" class="ln s-red" marker-end="url(#s093-red)" style="stroke-width:1.6"/>
+<text x="390" y="290" class="t t-s t-mono" text-anchor="middle">marco 0xB, V=1, R=1, W=1, X=0</text>
+<text x="290" y="330" class="t t-s t-b k-fis" text-anchor="middle">④ modo U pide leer: permitido</text>
+<text x="290" y="352" class="t t-s t-mono" text-anchor="middle">⑤ física = (0xB &lt;&lt; 12) | 0xABC = 0xBABC</text>
+<line x1="294" y1="396" x2="666" y2="396" class="ln s-fis" marker-end="url(#s093-fis)" style="stroke-width:1.6"/>
+<text x="480" y="388" class="t t-s t-b k-fis" text-anchor="middle">⑥ lee la palabra en 0xBABC</text>
+<line x1="666" y1="424" x2="94" y2="424" class="ln s-enl" marker-end="url(#s093-enl)" style="stroke-width:1.6"/>
+<text x="380" y="448" class="t t-s t-mono" text-anchor="middle">el dato llega a t0; el programa nunca vio 0xBABC</text>
+<rect x="780" y="150" width="10" height="62" rx="3" class="c-fis"/>
+<text x="798" y="179.0" class="t t-s t-b" text-anchor="start">Separar</text>
+<text x="798" y="194.0" class="t t-xs t-m" text-anchor="start">2 cálculos</text>
+<rect x="780" y="222" width="10" height="76" rx="3" class="c-red"/>
+<text x="798" y="258.0" class="t t-s t-b" text-anchor="start">Consultar</text>
+<text x="798" y="273.0" class="t t-xs t-m" text-anchor="start">1 lectura de tabla</text>
+<rect x="780" y="312" width="10" height="52" rx="3" class="c-fis"/>
+<text x="798" y="336.0" class="t t-s t-b" text-anchor="start">Comprobar</text>
+<text x="798" y="351.0" class="t t-xs t-m" text-anchor="start">bits V, R, W, X</text>
+<rect x="780" y="376" width="10" height="84" rx="3" class="c-enl"/>
+<text x="798" y="416.0" class="t t-s t-b" text-anchor="start">Acceder</text>
+<text x="798" y="431.0" class="t t-xs t-m" text-anchor="start">1 lectura de datos</text>
+</svg></div><figcaption><b>Traducir 0x2ABC en el proceso <code>lista</code>.</b> Cuatro participantes: el programa, la MMU, la tabla de páginas del PID 3 y la memoria. La MMU separa el número de página (0x2) del desplazamiento (0xABC), lee la entrada 2 de la tabla (marco 0xB, permisos de lectura y escritura), verifica que el acceso esté permitido, arma 0xB000 + 0xABC = 0xBABC y lee la memoria. La barra de la derecha cuenta lo que cuesta: una lectura de la tabla y una del dato.</figcaption></figure><div class="lab" id="09-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Traductor de direcciones: escribe una dirección virtual y mira cómo se parte, qué entrada de la tabla usa y adónde cae</h3></div><p class="hint">En el sistema de juguete, elige el proceso y el tipo de acceso, y escribe direcciones: prueba 0x2ABC, 0x0104, 0x3000 o 0xFFFC. Fíjate cuándo hay un fallo de página (la página no es válida) y cuándo un fallo de protección (existe, pero no se puede escribir en ella). Cambia a x86-64 y escribe 0x7F3A12345678: mira cómo se parte en cuatro índices de 9 bits y un desplazamiento, y cambia el tamaño de página para ver cómo se acorta el camino.</p><style>
+[id="09-lab-1"] .so9a-bits{display:flex;flex-wrap:wrap;gap:3px;align-items:flex-end;font:600 .8rem var(--f-mono)}
+[id="09-lab-1"] .so9a-bits span{display:grid;gap:2px;text-align:center}
+[id="09-lab-1"] .so9a-bits small{font:600 .68rem var(--f-display);color:var(--muted)}
+[id="09-lab-1"] .so9a-bits b{display:block;padding:6px 8px;border-radius:6px;border:1.5px solid var(--line);background:var(--card)}
+[id="09-lab-1"] .so9a-pg b{background:var(--c-red-s);border-color:var(--c-red)}
+[id="09-lab-1"] .so9a-of b{background:var(--c-fis-s);border-color:var(--c-fis)}
+[id="09-lab-1"] .so9a-m1 b{background:var(--c-red-s);border-color:var(--c-red)}
+[id="09-lab-1"] .so9a-m2 b{background:var(--c-enl-s);border-color:var(--c-enl)}
+[id="09-lab-1"] .so9a-m3 b{background:var(--c-apl-s);border-color:var(--c-apl)}
+[id="09-lab-1"] .so9a-m4 b{background:var(--c-tra-s);border-color:var(--c-tra)}
+[id="09-lab-1"] .so9a-tab{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:4px;font:500 .78rem var(--f-mono)}
+[id="09-lab-1"] .so9a-tab div{padding:4px 6px;border-radius:5px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+[id="09-lab-1"] .so9a-tab div.v{color:var(--ink);background:var(--paper)}
+[id="09-lab-1"] .so9a-tab div.sel{outline:2px solid var(--accent);background:var(--accent-soft);color:var(--ink)}
+[id="09-lab-1"] .so9a-tab div.mal{outline:2px solid var(--warm);background:var(--warm-soft);color:var(--ink)}
+[id="09-lab-1"] .so9a-cad{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font:600 .8rem var(--f-mono)}
+[id="09-lab-1"] .so9a-cad span{padding:5px 8px;border-radius:6px;border:1.5px solid var(--line);background:var(--card)}
+[id="09-lab-1"] .so9a-cad i{font-style:normal;color:var(--muted)}
+[id="09-lab-1"] .so9a-res{font:700 1.05rem var(--f-mono)}
+</style>
+<div class="btns" role="group" aria-label="Sistema">
+  <button type="button" data-m="juguete">Sistema de juguete (16 bits)</button>
+  <button type="button" data-m="x86">x86-64 (48 bits)</button>
+</div>
+<div class="opciones">
+  <label id="c09l1-proc-l">Proceso<select id="c09l1-proc"><option value="1">init (PID 1)</option><option value="2">consola (PID 2)</option><option value="3" selected>lista (PID 3)</option></select></label>
+  <label id="c09l1-acc-l">Acceso<select id="c09l1-acc"><option value="R" selected>Leer</option><option value="W">Escribir</option><option value="X">Ejecutar</option></select></label>
+  <label id="c09l1-pag-l">Tamaño de página<select id="c09l1-pag"><option value="12" selected>4 KiB (4 niveles)</option><option value="21">2 MiB (3 niveles)</option><option value="30">1 GiB (2 niveles)</option></select></label>
+  <label>Dirección virtual (hexadecimal)<input type="text" id="c09l1-dir" value="0x2ABC" spellcheck="false" autocomplete="off" style="font:500 .95rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%"></label>
+</div>
+<div class="btns" id="c09l1-ej" role="group" aria-label="Direcciones de ejemplo"></div>
+<div class="so9a-bits" id="c09l1-bits" aria-hidden="true"></div>
+<div class="so9a-tab" id="c09l1-tab" aria-hidden="true"></div>
+<div class="so9a-cad" id="c09l1-cad" aria-hidden="true"></div>
+<div class="readout texto" id="c09l1-out" aria-live="polite"></div></div><div class="prose"><p>Hay dos costos de la paginación. El primero es la <b>fragmentación interna</b> (<i>internal fragmentation</i>): si un proceso necesita 5.000 bytes, se le dan dos páginas de 4.096 y se pierden 3.192 en la segunda; en promedio, media página por región. Páginas más grandes pierden más y páginas más chicas necesitan tablas más grandes, y por eso 4 KiB fue, por décadas, el punto medio. El segundo es que <b>cada acceso a memoria exige otro acceso a la tabla</b>. El resto del capítulo trata de cómo se reduce ese costo y el espacio de las tablas.</p></div></section>
+<section><h2>Tablas de páginas de varios niveles en x86-64 y ARM</h2><div class="prose"><p>La tabla de 16 entradas del juguete cabe en 16 bytes. La de un proceso real, no. Con direcciones de 48 bits y páginas de 4 KiB hay 2³⁶ páginas posibles; con 8 bytes por entrada, una tabla plana pesaría <b>2³⁶ × 8 B = 512 GiB</b>, por proceso, y casi toda estaría vacía: un proceso típico usa unas decenas de megabytes dispersos en un espacio de 256 TiB.</p><p>La solución es una tabla <b>jerárquica</b>, un árbol. Una <b>tabla de varios niveles</b> (<i>multilevel page table</i>) parte el número de página en trozos: el primero elige una entrada de la tabla de nivel superior; esa entrada apunta a otra tabla, y el siguiente trozo elige una entrada de ella, y así hasta la última, que contiene el marco. Las ramas que no se usan simplemente no existen, y una entrada vacía en un nivel alto descarta de un golpe una región entera.</p><p>En x86-64, cada tabla es de 512 entradas de 8 bytes (4 KiB, una página justa) y hay cuatro niveles: 48 bits = 9 + 9 + 9 + 9 + 12. Se llaman <b>PML4</b> (<i>Page Map Level 4</i>), <b>PDPT</b> (<i>Page Directory Pointer Table</i>), <b>PD</b> (<i>Page Directory</i>) y <b>PT</b> (<i>Page Table</i>), y el registro <b>CR3</b> (<i>control register 3</i>, registro de control 3) guarda dónde está la de primer nivel. La dirección 0x7F3A12345678 se parte en los índices <b>254, 232, 145 y 325</b> y el desplazamiento 0x678. Una entrada de PML4 cubre 512 GiB de espacio virtual; una de PD, 2 MiB.</p></div><figure class="fig fig-esquema" id="09-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:820px" role="img" aria-label="Esquema de la traducción en x86-64 con cuatro niveles para la dirección virtual 0x7F3A12345678. Los 48 bits se parten en cuatro índices de 9 bits y un desplazamiento de 12 bits: PML4 254, PDPT 232, PD 145, PT 325 y desplazamiento 0x678. El registro CR3 apunta a la tabla PML4; la entrada 254 apunta a una tabla PDPT; la entrada 232 a una tabla PD; la entrada 145 a una tabla PT; la entrada 325 contiene el número de marco al que se suma el desplazamiento 0x678." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s094-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s094-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s094-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s094-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s094-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">x86-64: 48 BITS = 9 + 9 + 9 + 9 + 12, LA DIRECCIÓN 0x7F3A12345678</text>
+<rect x="40" y="50" width="160" height="70" rx="6" class="c-fis"/>
+<text x="120.0" y="70" class="t t-s t-b" text-anchor="middle">PML4</text>
+<text x="120.0" y="86" class="t t-xs t-m" text-anchor="middle">bits 47–39</text>
+<text x="120.0" y="104" class="t t-s t-b t-mono" text-anchor="middle">índice 254</text>
+<text x="120.0" y="134" class="t t-xs t-mono" text-anchor="middle">011111110</text>
+<rect x="220" y="50" width="160" height="70" rx="6" class="c-red"/>
+<text x="300.0" y="70" class="t t-s t-b" text-anchor="middle">PDPT</text>
+<text x="300.0" y="86" class="t t-xs t-m" text-anchor="middle">bits 38–30</text>
+<text x="300.0" y="104" class="t t-s t-b t-mono" text-anchor="middle">índice 232</text>
+<text x="300.0" y="134" class="t t-xs t-mono" text-anchor="middle">011101000</text>
+<rect x="400" y="50" width="160" height="70" rx="6" class="c-enl"/>
+<text x="480.0" y="70" class="t t-s t-b" text-anchor="middle">PD</text>
+<text x="480.0" y="86" class="t t-xs t-m" text-anchor="middle">bits 29–21</text>
+<text x="480.0" y="104" class="t t-s t-b t-mono" text-anchor="middle">índice 145</text>
+<text x="480.0" y="134" class="t t-xs t-mono" text-anchor="middle">010010001</text>
+<rect x="580" y="50" width="160" height="70" rx="6" class="c-apl"/>
+<text x="660.0" y="70" class="t t-s t-b" text-anchor="middle">PT</text>
+<text x="660.0" y="86" class="t t-xs t-m" text-anchor="middle">bits 20–12</text>
+<text x="660.0" y="104" class="t t-s t-b t-mono" text-anchor="middle">índice 325</text>
+<text x="660.0" y="134" class="t t-xs t-mono" text-anchor="middle">101000101</text>
+<rect x="760" y="50" width="100" height="70" rx="6" class="c-tra"/>
+<text x="810.0" y="70" class="t t-s t-b" text-anchor="middle">desplazamiento</text>
+<text x="810.0" y="86" class="t t-xs t-m" text-anchor="middle">bits 11–0</text>
+<text x="810.0" y="104" class="t t-s t-b t-mono" text-anchor="middle">0x678</text>
+<text x="810.0" y="134" class="t t-xs t-mono" text-anchor="middle">011001111000</text>
+<text x="450" y="156" class="t t-xs t-m" text-anchor="middle">0x7F3A12345678 en binario, de izquierda a derecha, sin los 16 bits altos (que repiten el bit 47)</text>
+<rect x="30" y="230" width="150" height="70" rx="6" class="c-fis"/>
+<text x="105" y="258" class="t t-s t-b" text-anchor="middle">CR3</text>
+<text x="105" y="276" class="t t-xs t-m" text-anchor="middle">base de la tabla PML4</text>
+<rect x="200" y="230" width="150" height="70" rx="6" class="c-fis"/>
+<text x="275" y="258" class="t t-s t-b" text-anchor="middle">PML4</text>
+<text x="275" y="276" class="t t-xs t-m" text-anchor="middle">512 entradas · entrada 254</text>
+<rect x="370" y="230" width="150" height="70" rx="6" class="c-red"/>
+<text x="445" y="258" class="t t-s t-b" text-anchor="middle">PDPT</text>
+<text x="445" y="276" class="t t-xs t-m" text-anchor="middle">512 entradas · entrada 232</text>
+<rect x="540" y="230" width="150" height="70" rx="6" class="c-enl"/>
+<text x="615" y="258" class="t t-s t-b" text-anchor="middle">PD</text>
+<text x="615" y="276" class="t t-xs t-m" text-anchor="middle">512 entradas · entrada 145</text>
+<rect x="710" y="230" width="150" height="70" rx="6" class="c-apl"/>
+<text x="785" y="258" class="t t-s t-b" text-anchor="middle">PT</text>
+<text x="785" y="276" class="t t-xs t-m" text-anchor="middle">512 entradas · entrada 325</text>
+<line x1="180" y1="265" x2="200" y2="265" class="ln s-fis" marker-end="url(#s094-fis)" style="stroke-width:1.6"/>
+<line x1="350" y1="265" x2="370" y2="265" class="ln s-fis" marker-end="url(#s094-fis)" style="stroke-width:1.6"/>
+<line x1="520" y1="265" x2="540" y2="265" class="ln s-red" marker-end="url(#s094-red)" style="stroke-width:1.6"/>
+<line x1="690" y1="265" x2="710" y2="265" class="ln s-enl" marker-end="url(#s094-enl)" style="stroke-width:1.6"/>
+<line x1="785" y1="300" x2="785" y2="346" class="ln s-apl" marker-end="url(#s094-apl)" style="stroke-width:1.6"/>
+<rect x="640" y="350" width="220" height="60" rx="6" class="c-tra"/>
+<text x="750" y="374" class="t t-s t-b" text-anchor="middle">marco físico (entrada 325)</text>
+<text x="750" y="392" class="t t-s t-mono" text-anchor="middle">+ desplazamiento 0x678</text>
+<text x="300" y="346" class="t t-s t-m" text-anchor="middle">cada flecha es una lectura de 8 bytes en la memoria</text>
+<text x="300" y="366" class="t t-s t-b" text-anchor="middle">4 lecturas de tabla + 1 del dato = 5 accesos sin TLB</text>
+<text x="300" y="392" class="t t-s t-m" text-anchor="middle">una tabla plana de 2³⁶ entradas de 8 B sería de 512 GiB</text>
+<text x="300" y="410" class="t t-s t-m" text-anchor="middle">con 4 niveles solo existen las tablas que el proceso usa</text>
+<text x="450" y="450" class="t t-s t-m" text-anchor="middle">Cada nivel ocupa 512 entradas × 8 B = 4 KiB, justo una página.</text>
+</svg></div><figcaption><b>La traducción de 0x7F3A12345678 en x86-64.</b> Arriba, la dirección partida en sus cinco campos: cuatro índices de 9 bits (254, 232, 145, 325) y el desplazamiento de 12 bits (0x678). Abajo, el camino: CR3 apunta a la tabla PML4; su entrada 254 apunta a una PDPT; su entrada 232, a una PD; su entrada 145, a una PT; y la entrada 325 de la PT trae el número de marco, al que se suma 0x678. Son cuatro lecturas de tabla más la del dato.</figcaption></figure><div class="prose"><p>Las otras arquitecturas llegaron a lo mismo con variantes:</p><ul><li><b>x86-64 con cinco niveles</b> (57 bits de dirección, 128 PiB), definido por Intel en 2017 (Linux lo soporta desde la versión 4.14) y que el núcleo activa solo para quien lo necesita.</li><li><b>ARM de 64 bits (AArch64)</b> usa cuatro niveles con 48 bits y páginas de 4 KiB, y tiene <b>dos registros base</b>: uno para la mitad baja del espacio (procesos de usuario) y otro para la alta (núcleo), de modo que cambiar de proceso solo cambia el primero. macOS en Apple Silicon usa páginas de <b>16 KiB</b>.</li><li><b>RISC-V</b> define varios esquemas: Sv32 (dos niveles, el del <a href="https://aaramirez.github.io/arquitectura-del-computador/13-interrupciones-y-privilegios.html" target="_blank" rel="noopener">capítulo 13 de Arquitectura</a>), Sv39 (tres niveles, 39 bits) y Sv48 (cuatro niveles).</li></ul><p>El precio de un árbol es que, sin ayuda, <b>cada acceso del programa cuesta cuatro lecturas de tabla más la propia</b>. Si no hubiera un truco, la memoria virtual haría al computador cinco veces más lento.</p></div></section>
+<section><h2>La TLB: una caché de traducciones (el hardware de la caché está en Arquitectura del computador)</h2><div class="prose"><p>El truco es el mismo de la <a href="https://aaramirez.github.io/arquitectura-del-computador/11-jerarquia-de-memoria.html" target="_blank" rel="noopener">jerarquía de memoria</a>: recordar lo que se usó hace poco. La <b>TLB</b> (<i>Translation Lookaside Buffer</i>, búfer de traducción anticipada) es una caché dentro de la MMU, de unas decenas a unos pocos miles de entradas, que guarda pares «página → marco» (con sus permisos) ya traducidos. Si la página está, la traducción cuesta apenas un ciclo; si no, hay un <b>fallo de TLB</b> (<i>TLB miss</i>) y el hardware, en x86 y ARM, o el software, en algunas arquitecturas como MIPS (<i>Microprocessor without Interlocked Pipeline Stages</i>), recorre la tabla y guarda el resultado, desalojando una entrada vieja.</p></div><div class="analogia"><b>Imagínalo así</b><p>Es la libreta de la recepcionista del edificio. Consultar el directorio grande es lento, así que anota las traducciones que usó hace poco: «empresa B, sala 2 es la sala 11». La mayoría de las visitas preguntan por las mismas salas, y casi siempre basta la libreta.</p></div><figure class="fig fig-flujo" id="09-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:760px" role="img" aria-label="Diagrama de secuencia del acceso a memoria con TLB. Participantes: procesador, TLB, recorredor de la tabla de páginas y memoria. Caso de acierto: el procesador pide la traducción de la página, la TLB la tiene y devuelve el marco en 1 ciclo; después se accede a la memoria. Caso de fallo: la TLB no la tiene, el recorredor lee la tabla de páginas de lista, página 0x1 → marco 9 (4 lecturas en x86-64, 1 en el sistema de juguete), la entrada se guarda en la TLB, desalojando la menos usada si está llena, y se repite el acceso, que ahora acierta." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s095-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s095-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s095-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s095-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s095-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN ACCESO A MEMORIA CON TLB: ACIERTO Y FALLO</text>
+<rect x="25.0" y="40" width="130" height="44" rx="6" class="c-apl"/>
+<text x="90" y="59" class="t t-s t-b" text-anchor="middle">Procesador</text>
+<text x="90" y="75" class="t t-xs t-m" text-anchor="middle">pide 0x2ABC</text>
+<line x1="90" y1="84" x2="90" y2="500" class="vida"/>
+<rect x="225.0" y="40" width="130" height="44" rx="6" class="c-fis"/>
+<text x="290" y="59" class="t t-s t-b" text-anchor="middle">TLB</text>
+<text x="290" y="75" class="t t-xs t-m" text-anchor="middle">caché de traducciones</text>
+<line x1="290" y1="84" x2="290" y2="500" class="vida"/>
+<rect x="425.0" y="40" width="130" height="44" rx="6" class="c-red"/>
+<text x="490" y="59" class="t t-s t-b" text-anchor="middle">Recorredor</text>
+<text x="490" y="75" class="t t-xs t-m" text-anchor="middle">lee la tabla de páginas</text>
+<line x1="490" y1="84" x2="490" y2="500" class="vida"/>
+<rect x="605.0" y="40" width="130" height="44" rx="6" class="c-enl"/>
+<text x="670" y="59" class="t t-s t-b" text-anchor="middle">Memoria</text>
+<text x="670" y="75" class="t t-xs t-m" text-anchor="middle">tabla y datos</text>
+<line x1="670" y1="84" x2="670" y2="500" class="vida"/>
+<rect x="60" y="108" width="640" height="160" rx="8" class="caja apagado"/>
+<text x="70" y="124" class="t t-xs t-b k-enl" text-anchor="start">ACIERTO (lo normal)</text>
+<line x1="94" y1="150" x2="286" y2="150" class="ln s-apl" marker-end="url(#s095-apl)" style="stroke-width:1.6"/>
+<text x="190" y="142" class="t t-s t-b k-apl" text-anchor="middle">① ¿página 0x2?</text>
+<line x1="286" y1="190" x2="94" y2="190" class="ln s-fis" marker-end="url(#s095-fis)" style="stroke-width:1.6"/>
+<text x="190" y="182" class="t t-s t-b k-fis" text-anchor="middle">② sí: marco 0xB</text>
+<text x="190" y="206" class="t t-s t-mono" text-anchor="middle">≈ 1 ciclo</text>
+<line x1="94" y1="240" x2="666" y2="240" class="ln s-enl" marker-end="url(#s095-enl)" style="stroke-width:1.6"/>
+<text x="380" y="232" class="t t-s t-b k-enl" text-anchor="middle">③ lee la memoria en 0xBABC</text>
+<rect x="60" y="284" width="640" height="206" rx="8" class="caja apagado"/>
+<text x="70" y="300" class="t t-xs t-b k-warm" text-anchor="start">FALLO DE TLB (hay que caminar la tabla)</text>
+<line x1="94" y1="326" x2="286" y2="326" class="ln s-apl" marker-end="url(#s095-apl)" style="stroke-width:1.6"/>
+<text x="190" y="318" class="t t-s t-b k-apl" text-anchor="middle">④ ¿página 0x1?</text>
+<line x1="286" y1="360" x2="486" y2="360" class="ln s-fis" marker-end="url(#s095-fis)" style="stroke-width:1.6"/>
+<text x="386" y="352" class="t t-s t-b k-fis" text-anchor="middle">⑤ no está</text>
+<line x1="486" y1="392" x2="666" y2="392" class="ln s-red" marker-end="url(#s095-red)" style="stroke-width:1.6"/>
+<text x="576" y="384" class="t t-s t-b k-red" text-anchor="middle">⑥ lee la tabla</text>
+<text x="576" y="408" class="t t-s t-mono" text-anchor="middle">4 lecturas en x86-64</text>
+<line x1="486" y1="436" x2="294" y2="436" class="ln s-red" marker-end="url(#s095-red)" style="stroke-width:1.6"/>
+<text x="386" y="428" class="t t-s t-b k-red" text-anchor="middle">⑦ guarda 0x1 → marco 9</text>
+<text x="386" y="452" class="t t-s t-m" text-anchor="middle">desaloja la más vieja si está llena</text>
+<text x="380" y="478" class="t t-s t-b" text-anchor="middle">⑧ el acceso se repite y ahora acierta</text>
+<rect x="780" y="120" width="10" height="130" rx="3" class="c-enl"/>
+<text x="798" y="183.0" class="t t-s t-b" text-anchor="start">Acierto</text>
+<text x="798" y="198.0" class="t t-xs t-m" text-anchor="start">~1 ciclo + dato</text>
+<rect x="780" y="290" width="10" height="190" rx="3" class="c-red"/>
+<text x="798" y="383.0" class="t t-s t-b" text-anchor="start">Fallo</text>
+<text x="798" y="398.0" class="t t-xs t-m" text-anchor="start">decenas de ciclos</text>
+</svg></div><figcaption><b>Un acceso a memoria con TLB, en sus dos caminos.</b> Arriba, el acierto: el procesador pide la página, la TLB la tiene y responde con el marco en cerca de un ciclo; luego se accede al dato. Abajo, el fallo, con otra página de <code>lista</code>, la 0x1 (marco 9): la TLB no la tiene, el recorredor de tablas lee la memoria (cuatro lecturas en x86-64, una en el juguete), guarda la traducción desalojando la más vieja y el acceso se repite y acierta.</figcaption></figure><div class="prose"><p>Funciona porque los programas tienen <b>localidad</b>: usan las mismas pocas páginas una y otra vez. El <b>tiempo efectivo de acceso</b> (<i>effective access time</i>) lo dice. Con una memoria de 100 ns, una TLB que cuesta 1 ns y cuatro lecturas de tabla en un fallo, y un 99 % de aciertos:</p><blockquote><p>0,99 × (1 + 100) + 0,01 × (1 + 4 × 100 + 100) = <b>105 ns</b>, apenas un 5 % más que sin memoria virtual.</p></blockquote><p>Con solo 50 % de aciertos serían 301 ns, tres veces más. La TLB tiene que acertar casi siempre, y por eso no es indiferente cómo recorre el programa sus datos: un arreglo recorrido en orden pisa cada página una vez y acierta casi siempre; el mismo arreglo recorrido saltando una fila entera por acceso toca una página distinta cada vez.</p></div><div class="lab" id="09-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>La TLB en vivo: recorre una matriz por filas y por columnas y mira la tasa de aciertos</h3></div><p class="hint">Elige el tamaño de la matriz y el número de entradas de la TLB. Compara las dos barras: por filas la tasa es siempre de 99,90 %, por columnas depende de si las páginas de la matriz caben en la TLB. Con la matriz de 1.024 × 1.024 (cada fila ocupa justo una página) y 16 entradas, el recorrido por columnas no acierta nunca. Baja la matriz hasta que sus páginas quepan y mira cómo el problema desaparece.</p><style>
+[id="09-lab-2"] .so9b-barras{display:grid;gap:10px}
+[id="09-lab-2"] .so9b-fila{display:grid;grid-template-columns:minmax(90px,120px) 1fr minmax(88px,auto);gap:10px;align-items:center;font:500 .86rem var(--f-display)}
+[id="09-lab-2"] .so9b-pista{position:relative;height:26px;border-radius:6px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+[id="09-lab-2"] .so9b-pista i{position:absolute;left:0;top:0;bottom:0;border-radius:5px 0 0 5px;transition:width .25s}
+[id="09-lab-2"] .so9b-val{font:600 .86rem var(--f-mono);text-align:right;white-space:nowrap}
+[id="09-lab-2"] .so9b-tira{display:flex;flex-wrap:wrap;gap:2px}
+[id="09-lab-2"] .so9b-tira i{width:9px;height:14px;border-radius:2px;display:block;background:var(--c-enl)}
+[id="09-lab-2"] .so9b-tira i.f{background:var(--warm)}
+[id="09-lab-2"] .so9b-tt{font:600 .74rem var(--f-display);color:var(--muted)}
+@media (prefers-reduced-motion: reduce){[id="09-lab-2"] .so9b-pista i{transition:none}}
+</style>
+<div class="opciones">
+  <label>Matriz de enteros de 4 bytes (N × N)<select id="c09l2-n"><option value="128">128 × 128 (64 KiB)</option><option value="256">256 × 256 (256 KiB)</option><option value="512">512 × 512 (1 MiB)</option><option value="1024" selected>1.024 × 1.024 (4 MiB)</option></select></label>
+  <label>Entradas de la TLB<select id="c09l2-e"><option value="4">4</option><option value="16" selected>16</option><option value="64">64</option></select></label>
+  <label>Recorrido que se muestra abajo<select id="c09l2-r"><option value="f">Por filas</option><option value="c" selected>Por columnas</option></select></label>
+</div>
+<div class="so9b-barras" aria-hidden="true">
+  <div class="so9b-fila"><span>Por filas</span><div class="so9b-pista"><i id="c09l2-b0" style="background:var(--c-enl)"></i></div><span class="so9b-val" id="c09l2-v0"></span></div>
+  <div class="so9b-fila"><span>Por columnas</span><div class="so9b-pista"><i id="c09l2-b1" style="background:var(--warm)"></i></div><span class="so9b-val" id="c09l2-v1"></span></div>
+</div>
+<div class="so9b-tt">Los primeros 200 accesos del recorrido elegido (verde = acierto de TLB, rojo = fallo)</div>
+<div class="so9b-tira" id="c09l2-tira" aria-hidden="true"></div>
+<p class="hint">Supuestos: páginas de 4 KiB, matriz guardada por filas desde una dirección alineada, TLB totalmente asociativa con reemplazo LRU, un acierto cuesta 1 ciclo y un fallo 30 ciclos (recorrido de la tabla con sus lecturas en caché).</p>
+<div class="readout texto" id="c09l2-out" aria-live="polite"></div></div><div class="prose"><p>Hay un detalle que importa para el cambio de contexto del <a href="03-procesos.html">capítulo 3</a>. La TLB guarda traducciones del proceso actual: si el núcleo cambia de proceso y cambia la tabla de páginas, las entradas viejas ya no sirven. La solución ingenua es <b>vaciar</b> la TLB en cada cambio, y es cara, porque el proceso nuevo arranca con la TLB fría. Los procesadores modernos etiquetan cada entrada con el identificador del proceso (<b>ASID</b>, <i>address space identifier</i>, en ARM y RISC-V; <b>PCID</b>, <i>process-context identifier</i>, en x86) y así no hace falta vaciarla. Cuando el núcleo cambia una traducción que otros núcleos pueden tener en su TLB, tiene que avisarles con una interrupción entre procesadores (un <i>TLB shootdown</i>, que es parte de lo que cuesta tener muchos núcleos; el hardware está en el <a href="https://aaramirez.github.io/arquitectura-del-computador/14-multinucleo-y-energia.html" target="_blank" rel="noopener">capítulo 14 de Arquitectura</a>).</p></div></section>
+<section><h2>Bits de protección, páginas compartidas y bibliotecas dinámicas</h2><div class="prose"><p>Cada entrada de la tabla es más que un número de marco: lleva <b>bits de control</b>. Los nombres que usa este capítulo son los de RISC-V, el computador del curso; en x86 se llaman distinto: <b>P</b> (<i>present</i>, presente) hace de V, <b>R/W</b> junta lectura y escritura, <b>U/S</b> (<i>user/supervisor</i>) hace de U y <b>NX</b> (<i>no execute</i>) es lo contrario de X. Los habituales: <b>V</b> (válida), <b>R</b>, <b>W</b> y <b>X</b> (se puede leer, escribir y ejecutar), <b>U</b> (accesible desde modo usuario), <b>A</b> (accedida) y <b>D</b> (sucia, <i>dirty</i>, modificada). La MMU revisa V, R, W, X y U en cada acceso y lanza una excepción si el acceso no está permitido; el núcleo usa A y D para decidir qué página sacar cuando falta memoria (capítulo 10).</p><p>Esos bits son la base de varias defensas. El texto del programa va como lectura y ejecución, sin escritura, para que un error no sobrescriba el código. Las páginas de datos y la pila van como lectura y escritura, <b>sin ejecución</b> (el bit <b>NX</b>, <i>no execute</i>, de los procesadores modernos), para que un desbordamiento de búfer no pueda convertir datos en código. Las páginas del núcleo llevan U = 0 y el modo usuario no puede ni leerlas. Y el núcleo suele <b>aleatorizar</b> dónde coloca el montículo, la pila y las bibliotecas en cada ejecución (ASLR, <i>address space layout randomization</i>) para que un atacante no sepa dónde caer.</p><p>Como la tabla permite que dos páginas de dos procesos apunten al mismo marco, se puede <b>compartir</b> memoria sin copiarla. Es lo que pasa con las <b>bibliotecas dinámicas</b> (<i>shared libraries</i>; <code>.so</code> en Linux, <code>.dylib</code> en macOS, <code>.dll</code> en Windows): la biblioteca de C se carga una vez en la memoria física y se mapea, de solo lectura y ejecución, en el espacio de cada proceso que la usa. Cien procesos, una sola copia del código. Las partes que cada proceso modifica (sus variables globales) sí son marcos propios. Y los procesos pueden pedir explícitamente memoria compartida entre ellos, como vimos al hablar de comunicación entre procesos.</p></div><figure class="fig fig-esquema" id="09-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:820px" role="img" aria-label="Esquema de páginas compartidas y bits de protección. Dos procesos, A y B, tienen cada uno su tabla de páginas. Sus páginas de texto de la biblioteca compartida apuntan al mismo marco físico 0x41 con permisos de lectura y ejecución; sus páginas de datos apuntan a marcos distintos (0x52 y 0x63) con permisos de lectura y escritura. Una página del núcleo, con el bit de usuario en 0, no es accesible desde el modo usuario. Abajo, la lista de bits de una entrada: válida, lectura, escritura, ejecución, usuario, accedida y sucia." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s096-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s096-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s096-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s096-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s096-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">PÁGINAS COMPARTIDAS Y BITS DE PROTECCIÓN</text>
+<text x="150" y="52" class="t t-s t-b" text-anchor="middle">tabla de páginas del proceso A</text>
+<text x="150" y="68" class="t t-s t-m" text-anchor="middle">(entradas de ejemplo)</text>
+<text x="150" y="252" class="t t-s t-b" text-anchor="middle">tabla de páginas del proceso B</text>
+<rect x="30" y="80" width="240" height="30" rx="4" class="c-enl"/>
+<text x="40" y="99" class="t t-s t-b t-mono" text-anchor="start">0x00400</text>
+<text x="120" y="99" class="t t-s t-mono" text-anchor="start">→ marco 0x41</text>
+<text x="260" y="99" class="t t-s t-b t-mono" text-anchor="end">R-X</text>
+<rect x="30" y="114" width="240" height="30" rx="4" class="c-enl"/>
+<text x="40" y="133" class="t t-s t-b t-mono" text-anchor="start">0x00600</text>
+<text x="120" y="133" class="t t-s t-mono" text-anchor="start">→ marco 0x52</text>
+<text x="260" y="133" class="t t-s t-b t-mono" text-anchor="end">RW-</text>
+<rect x="30" y="148" width="240" height="30" rx="4" class="c-enl"/>
+<text x="40" y="167" class="t t-s t-b t-mono" text-anchor="start">0xFFFF8</text>
+<text x="120" y="167" class="t t-s t-mono" text-anchor="start">→ marco 0x07</text>
+<text x="260" y="167" class="t t-s t-b t-mono" text-anchor="end">RW- U=0</text>
+<rect x="30" y="268" width="240" height="30" rx="4" class="c-apl"/>
+<text x="40" y="287" class="t t-s t-b t-mono" text-anchor="start">0x00400</text>
+<text x="120" y="287" class="t t-s t-mono" text-anchor="start">→ marco 0x41</text>
+<text x="260" y="287" class="t t-s t-b t-mono" text-anchor="end">R-X</text>
+<rect x="30" y="302" width="240" height="30" rx="4" class="c-apl"/>
+<text x="40" y="321" class="t t-s t-b t-mono" text-anchor="start">0x00600</text>
+<text x="120" y="321" class="t t-s t-mono" text-anchor="start">→ marco 0x63</text>
+<text x="260" y="321" class="t t-s t-b t-mono" text-anchor="end">RW-</text>
+<rect x="30" y="336" width="240" height="30" rx="4" class="c-apl"/>
+<text x="40" y="355" class="t t-s t-b t-mono" text-anchor="start">0xFFFF8</text>
+<text x="120" y="355" class="t t-s t-mono" text-anchor="start">→ marco 0x07</text>
+<text x="260" y="355" class="t t-s t-b t-mono" text-anchor="end">RW- U=0</text>
+<rect x="500" y="80" width="250" height="52" rx="6" class="c-fis"/>
+<text x="625" y="102" class="t t-s t-b" text-anchor="middle">marco 0x07</text>
+<text x="625" y="120" class="t t-s t-m" text-anchor="middle">núcleo (no es de usuario)</text>
+<rect x="500" y="150" width="250" height="52" rx="6" class="c-tra"/>
+<text x="625" y="172" class="t t-s t-b" text-anchor="middle">marco 0x41</text>
+<text x="625" y="190" class="t t-s t-m" text-anchor="middle">texto de libc, UNA sola copia</text>
+<rect x="500" y="220" width="250" height="52" rx="6" class="c-enl"/>
+<text x="625" y="242" class="t t-s t-b" text-anchor="middle">marco 0x52</text>
+<text x="625" y="260" class="t t-s t-m" text-anchor="middle">datos de A</text>
+<rect x="500" y="290" width="250" height="52" rx="6" class="c-apl"/>
+<text x="625" y="312" class="t t-s t-b" text-anchor="middle">marco 0x63</text>
+<text x="625" y="330" class="t t-s t-m" text-anchor="middle">datos de B</text>
+<path d="M270 95 C380 95 380 176 498 176" class="ln s-enl" marker-end="url(#s096-enl)" style="stroke-width:1.6"/>
+<path d="M270 129 C380 129 380 246 498 246" class="ln s-enl" marker-end="url(#s096-enl)" style="stroke-width:1.6"/>
+<path d="M270 163 C380 163 380 106 498 106" class="ln s-enl" marker-end="url(#s096-enl)" style="stroke-width:1.6"/>
+<path d="M270 283 C380 283 380 186 498 186" class="ln s-apl" marker-end="url(#s096-apl)" style="stroke-width:1.6"/>
+<path d="M270 317 C380 317 380 316 498 316" class="ln s-apl" marker-end="url(#s096-apl)" style="stroke-width:1.6"/>
+<path d="M270 351 C390 351 390 112 498 112" class="ln ln-d s-apl" marker-end="url(#s096-apl)" style="stroke-width:1.6"/>
+<rect x="30" y="392" width="840" height="54" rx="6" class="caja"/>
+<text x="450" y="414" class="t t-s t-b" text-anchor="middle">Bits de una entrada:  V válida · R lectura · W escritura · X ejecución · U accesible desde modo usuario · A accedida · D sucia</text>
+<text x="450" y="434" class="t t-s t-m" text-anchor="middle">El hardware revisa V, R, W, X y U en cada acceso; el núcleo usa A y D para decidir qué página sacar (capítulo 10).</text>
+</svg></div><figcaption><b>Páginas compartidas y bits de protección.</b> Los procesos A y B tienen cada uno su tabla. En las dos, la página 0x00400 (el texto de la biblioteca) apunta al mismo marco 0x41, con permisos de lectura y ejecución: una sola copia en memoria. Sus datos (0x00600) apuntan a marcos distintos, 0x52 y 0x63, con lectura y escritura. La página 0xFFFF8, del núcleo, tiene el bit U apagado: el modo usuario no puede tocarla. Abajo, los siete bits de una entrada.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira el mapa de memoria de un proceso</h3></div><p>Vas a ver las regiones del espacio de direcciones de un proceso en tu equipo. Son comandos de solo lectura. En Linux, cada <code>cat</code> es un proceso nuevo, y por eso puedes comparar dos corridas. En Windows y macOS los comandos miran el programa donde escribes (siempre el mismo proceso), así que sus direcciones no cambian entre corridas. En Windows, el programa gráfico VMMap de Sysinternals (de Microsoft, gratuito) da una vista con más detalle.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>(Get-Process -Id $PID).Modules | Select-Object ModuleName, @{n='Base';e={'0x{0:X}' -f [int64]$_.BaseAddress}}, ModuleMemorySize</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>vmmap $$ | head -40</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>cat /proc/self/maps</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cat /proc/self/maps</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Busca el texto del propio programa (<code>pwsh.exe</code>, <code>zsh</code> o <code>cat</code>) y las bibliotecas compartidas (<code>ntdll.dll</code>, <code>libc</code> o <code>libsystem</code>). En Linux, busca además <code>[heap]</code> y <code>[stack]</code>; en macOS, las regiones <code>Stack</code> y <code>MALLOC</code>.</span></li><li><span>En Linux, compara las direcciones de las bibliotecas entre las dos corridas. En Windows y macOS, repite el comando: verás las mismas direcciones.</span></li></ol><p><b>Qué observar:</b> en Linux, los permisos de cada región (<code>r-xp</code> es lectura y ejecución, <code>rw-p</code> es lectura y escritura) y que ninguna lleva a la vez escritura y ejecución; las direcciones de las bibliotecas, la pila y el montículo cambian entre una corrida y otra por la aleatorización (ASLR), y la primera columna es el rango virtual (la memoria física no aparece, porque es asunto del núcleo). En Windows y macOS, la aleatorización de las bibliotecas cambia solo con cada arranque del equipo, y por eso aquí no se nota entre corridas; la lista de módulos de Windows no trae permisos, y para verlos hace falta VMMap o <code>vmmap</code> en macOS.</p></div></section>
+<section><h2>Páginas grandes y tablas invertidas</h2><div class="prose"><p>Con 4 KiB, un programa que usa 1 GiB necesita 262.144 traducciones, y ninguna TLB las contiene. La respuesta es dejar que algunas regiones usen <b>páginas grandes</b> (<i>huge pages</i>): 2 MiB, o 1 GiB en x86-64. Una página de 2 MiB no usa el último nivel (la tabla PT): la entrada de PD apunta directo al marco, el desplazamiento es de 21 bits y el recorrido es de tres lecturas en lugar de cuatro. Y una sola entrada de TLB cubre 512 veces más memoria. (Cambia el tamaño de página en el laboratorio de arriba para ver la división de la dirección.)</p><p>El costo es la fragmentación interna y la dificultad de encontrar 2 MiB contiguos en la memoria física. Linux ofrece las <b>páginas grandes transparentes</b> (<i>transparent huge pages</i>), que el núcleo arma solo cuando puede, y las reservadas explícitamente (<i>hugetlbfs</i>); las usan las máquinas virtuales y las bases de datos.</p><p>La otra salida al tamaño de las tablas es darle la vuelta: en lugar de una tabla por proceso con una entrada por página virtual, una <b>tabla de páginas invertida</b> (<i>inverted page table</i>) tiene <b>una sola</b> para todo el sistema, con una entrada por <b>marco físico</b>, que dice qué proceso y qué página lo ocupan. Su tamaño depende de la memoria instalada y no del espacio de direcciones. El problema es buscar: dada una página virtual hay que encontrar su marco, y se resuelve con una <b>tabla de dispersión</b> (<i>hash</i>). Se usó en PowerPC y en Itanium; hoy casi no se ve, porque compartir memoria entre procesos es más incómodo (un marco tiene una sola entrada).</p></div><div class="ml"><b>En la práctica</b><p><b>Las páginas grandes y el rendimiento de una base de datos.</b> Un motor de base de datos que reserva decenas de gigabytes de memoria compartida se ahoga en fallos de TLB si usa páginas de 4 KiB. Por eso muchos pueden pedir páginas grandes explícitas. Pero las transparentes pueden dar latencias impredecibles cuando el núcleo compacta memoria en segundo plano para armarlas, y por eso algunos productos, como Redis, recomiendan desactivarlas. La TLB es un recurso tan escaso que el tamaño de la página es una decisión de rendimiento del servidor.</p></div></section>
+<section><h2>El sistema de juguete gana su tabla de páginas</h2><div class="prose"><p>El sistema de juguete ya tiene procesos, hilos, planificador y cerrojos; ahora cada proceso gana su <b>tabla de páginas de un nivel con 16 entradas</b>. Cada entrada ocupa un byte: los 4 bits de arriba son el marco y los de abajo son los bits V (bit 0), R (bit 1), W (bit 2) y X (bit 3). La entrada de la página 2 de <code>lista</code> es 0xB7: marco 0xB, válida, lectura y escritura. La de la página 0 es 0x5B (marco 5, válida, lectura y ejecución). La tabla de 16 bytes cabe en un marco, y el bloque de control del proceso (PCB, <i>process control block</i>) del <a href="03-procesos.html">capítulo 3</a> gana un campo con su dirección, que el cambio de contexto carga en el registro de la MMU (<code>satp</code>, <i>supervisor address translation and protection</i>, en el computador del curso).</p><p>La memoria física se reparte así: los <b>marcos 0 y 1 son del núcleo</b> y los otros 14 se entregan a los procesos con un mapa de bits de marcos libres. Al cargar <code>lista</code> como PID 3, el núcleo pide marcos para el texto (con la lista de 0x0100 dentro de la página 0), los datos y la pila, y arma su tabla; el montículo sale después, con la nueva llamada al sistema <b>15, <code>sbrk</code></b>, que le pide al núcleo una página más: este la pone en la entrada 2 con marco 11. Con la memoria virtual, el cargador ya no pone a cada proceso en marcos contiguos (en el capítulo 1 la consola estaba en el marco 2 y <code>lista</code> en el 3): los marcos los elige el núcleo, y por eso los de <code>lista</code> son 5, 9, 11 y 14. Su tabla tiene cuatro páginas válidas, pero con la paginación bajo demanda del <a href="10-paginacion-bajo-demanda.html">capítulo 10</a> solo se cargan en marcos las que el programa toca. Una dirección sin entrada válida produce un fallo de página, y lo que el núcleo hace entonces es el tema del siguiente capítulo.</p><p><b>Tabla con todas las páginas cargadas</b> (con paginación bajo demanda, capítulo 10, al principio solo 2 están en memoria):</p><div class="tbl"><table><thead><tr><th>Proceso</th><th>Páginas válidas (marcos)</th></tr></thead><tbody><tr><td><code>init</code> (PID 1)</td><td>0 → 6, 1 → 7, 0xF → 8</td></tr><tr><td><code>consola</code> (PID 2)</td><td>0 → 2, 1 → 3, 0xF → 4</td></tr><tr><td><code>lista</code> (PID 3)</td><td>0 → 5, 1 → 9, 2 → 11, 0xF → 14</td></tr></tbody></table></div><p>Marcos libres: 10, 12, 13 y 15.</p></div><div class="caso"><b>Un caso real</b><p>En enero de 2018 se divulgó <b>Meltdown</b>, una falla de diseño de muchos procesadores que permitía a un programa sin privilegios leer memoria del núcleo, a pesar del bit U. El procesador ejecutaba por adelantado la lectura prohibida y dejaba rastros medibles en la caché antes de lanzar la excepción de protección. La defensa en Linux fue el <b>aislamiento de tablas de páginas del núcleo</b> (KPTI, <i>kernel page-table isolation</i>): mientras corre código de usuario, la tabla del proceso ya no contiene el núcleo, salvo un pequeño trozo para entrar. Cada llamada al sistema pasó a cambiar de tabla, y por eso las etiquetas PCID, que evitan vaciar la TLB en ese cambio, pasaron de detalle a necesidad. El episodio muestra hasta dónde la seguridad del sistema operativo depende de cómo está armada la tabla de páginas.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La memoria virtual le da a cada proceso un espacio de direcciones <b>privado y contiguo</b>, y el hardware lo traduce <b>página por página</b>: el número de página se cambia por el de un marco mediante la <b>tabla de páginas</b> y el desplazamiento pasa intacto. Cortar en pedazos del mismo tamaño elimina la fragmentación externa; las <b>tablas de varios niveles</b> hacen que solo exista lo que se usa, y la <b>TLB</b> esconde el costo de recorrerlas porque los programas tienen localidad. Los <b>bits de la entrada</b> (V, R, W, X, U) convierten la tabla en el mecanismo de protección: el núcleo decide qué se mapea y con qué permisos, y la MMU lo hace cumplir en cada acceso.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>En el sistema de juguete, <code>lista</code> lee la dirección 0x2ABC. ¿A qué dirección física va y por qué?</summary><p>A 0xBABC. Es la página 0x2, desplazamiento 0xABC; la entrada 2 de su tabla dice marco 0xB, y 0xB × 4 KiB = 0xB000 más 0xABC da 0xBABC.</p></details><details><summary>¿Qué pasa si <code>lista</code> escribe en la dirección 0x0104?</summary><p>Hay un fallo de protección. La página 0 existe (marco 5), pero tiene permisos de lectura y ejecución, sin escritura; la MMU lanza una excepción y el núcleo termina el proceso.</p></details><details><summary>¿Qué pasa si <code>lista</code> lee la dirección 0x3000?</summary><p>Hay un fallo de página: la entrada 3 de su tabla no es válida. El núcleo decide qué hacer (capítulo 10): crear la página, cargarla de disco o terminar el proceso.</p></details><details><summary>Con direcciones de 48 bits, páginas de 4 KiB y entradas de 8 bytes, ¿cuánto pesaría una tabla plana y por qué no se usa?</summary><p>Pesaría 2³⁶ × 8 B = 512 GiB por proceso, casi toda vacía. Por eso se usa un árbol de cuatro niveles, donde solo existen las tablas de las regiones que el proceso usa.</p></details><details><summary>Con 99 % de aciertos de TLB, una memoria de 100 ns y cuatro lecturas de tabla en cada fallo, ¿cuál es el tiempo efectivo de acceso?</summary><p>0,99 × 101 + 0,01 × 501 = 105 ns, un 5 % más que sin traducción.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cuánto cuesta un <i>TLB shootdown</i> y qué técnicas lo reducen, como la invalidación por lotes o el uso de PCID para no invalidar todo?<small>Pista: busca «TLB shootdown batching PCID cost Linux».</small></li><li>¿Cómo hace Linux para aleatorizar el espacio de direcciones y cuántos bits de aleatoriedad da en x86-64?<small>Pista: busca «Linux ASLR entropy mmap_rnd_bits».</small></li><li>¿Cómo pone el hardware los bits «accessed» y «dirty» al recorrer la tabla, y qué pasa en los procesadores que lo dejan al software?<small>Pista: busca «x86 page table accessed dirty bit set by hardware».</small></li><li>¿Cómo gestionan la memoria virtual las máquinas virtuales con paginación anidada (EPT, <i>Extended Page Tables</i>, en Intel; NPT, <i>Nested Page Tables</i>, en AMD)?<small>Pista: busca «nested paging EPT two-dimensional page walk».</small></li><li>¿Qué cambia en el diseño del núcleo cuando las páginas son de 16 KiB, como en Apple Silicon?<small>Pista: busca «Apple Silicon 16K page size Linux Asahi».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-paging.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Paging: Introduction» <small>la paginación y la tabla de páginas con ejemplos pequeños, en inglés</small></a><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-tlbs.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Paging: Faster Translations (TLBs)» <small>la TLB, sus aciertos y qué pasa en un cambio de contexto, en inglés</small></a><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-smalltables.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Paging: Smaller Tables» <small>tablas de varios niveles e invertidas, en inglés</small></a><a class="vid" href="https://docs.kernel.org/arch/x86/x86_64/mm.html" target="_blank" rel="noopener">Documentación del núcleo Linux: el mapa de memoria virtual de x86-64 <small>cómo reparte Linux los 48 y los 57 bits de dirección, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html" target="_blank" rel="noopener">Manual de Linux: <code>/proc/pid/maps</code> <small>qué significa cada columna del mapa de memoria, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/sysinternals/downloads/vmmap" target="_blank" rel="noopener">VMMap de Sysinternals <small>el mapa de memoria de un proceso en Windows</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="09-lab-1"]');
+const $=s=>raiz.querySelector(s);
+let modo='juguete';
+const T={1:{0:[6,'R-X'],1:[7,'RW-'],15:[8,'RW-']},2:{0:[2,'R-X'],1:[3,'RW-'],15:[4,'RW-']},3:{0:[5,'R-X'],1:[9,'RW-'],2:[11,'RW-'],15:[14,'RW-']}};
+const NOM={0:'texto',1:'datos',2:'montículo',15:'pila'};
+const hex=(n,d)=>n.toString(16).toUpperCase().padStart(d||1,'0');
+const bin=(n,d)=>n.toString(2).padStart(d,'0');
+const EJ={juguete:['0x2ABC','0x0104','0x1000','0xFFFC','0x3000','0x0000'],x86:['0x7F3A12345678','0x000000401000','0x7FFFFFFFE000','0x7F3A12200000']};
+function campo(cls,tit,txt){return '<span class="'+cls+'"><small>'+tit+'</small><b>'+txt+'</b></span>';}
+function juguete(){
+  const pid=+$('#c09l1-proc').value,acc=$('#c09l1-acc').value;
+  const txt=$('#c09l1-dir').value.trim();
+  if(!/^(0x)?[0-9a-fA-F]+$/.test(txt)){$('#c09l1-out').innerHTML='<span>Escribe una dirección en hexadecimal, por ejemplo <b>0x2ABC</b>.</span>';$('#c09l1-bits').innerHTML='';$('#c09l1-tab').innerHTML='';$('#c09l1-cad').innerHTML='';return;}
+  const va=parseInt(txt.replace(/^0x/i,''),16);
+  const tabla=T[pid];
+  let h='';
+  if(va>0xFFFF){$('#c09l1-bits').innerHTML='';$('#c09l1-tab').innerHTML='';$('#c09l1-cad').innerHTML='';$('#c09l1-out').innerHTML='<span><b>0x'+hex(va)+'</b> no existe: las direcciones del sistema de juguete tienen 16 bits (de 0x0000 a 0xFFFF).</span>';return;}
+  const pg=va>>12,off=va&0xFFF;
+  $('#c09l1-bits').innerHTML=campo('so9a-pg','número de página (4 bits)',bin(pg,4)+' = 0x'+hex(pg))+campo('so9a-of','desplazamiento (12 bits)',bin(off,12)+' = 0x'+hex(off,3));
+  const e=tabla[pg];
+  let t='';
+  for(let i=0;i<16;i++){const x=tabla[i];t+='<div class="'+(x?'v':'')+(i===pg?(x&&ok(x[1],acc)?' sel':' mal'):'')+'">'+hex(i)+' → '+(x?'marco '+hex(x[0])+' '+x[1]:'inválida')+'</div>';}
+  $('#c09l1-tab').innerHTML=t;
+  const nombres={R:'leer',W:'escribir en',X:'ejecutar'};
+  if(!e){$('#c09l1-cad').innerHTML='<span>0x'+hex(va,4)+'</span><i>→</i><span>entrada '+hex(pg)+': inválida</span><i>→</i><span>fallo de página</span>';
+    $('#c09l1-out').innerHTML='<span>El proceso '+pid+' quiso '+nombres[acc]+' la dirección <b>0x'+hex(va,4)+'</b>, pero la entrada '+hex(pg)+' de su tabla no es válida: la MMU lanza un <b>fallo de página</b>. El núcleo decidirá si crea la página al tocarla (capítulo 10) o termina el proceso.</span>';return;}
+  if(!ok(e[1],acc)){$('#c09l1-cad').innerHTML='<span>0x'+hex(va,4)+'</span><i>→</i><span>marco '+hex(e[0])+' '+e[1]+'</span><i>→</i><span>fallo de protección</span>';
+    $('#c09l1-out').innerHTML='<span>La página '+hex(pg)+' existe (marco '+hex(e[0])+'), pero sus permisos son <b>'+e[1]+'</b> y el proceso quiso '+nombres[acc]+' ella: la MMU lanza una excepción de protección y el núcleo mata al proceso (en Unix, <code>SIGSEGV</code>).</span>';return;}
+  const pa=(e[0]<<12)|off;
+  $('#c09l1-cad').innerHTML='<span>0x'+hex(va,4)+'</span><i>→</i><span>página '+hex(pg)+' → marco '+hex(e[0])+'</span><i>→</i><span class="so9a-res">0x'+hex(pa,4)+'</span>';
+  $('#c09l1-out').innerHTML='<span>Página <b>0x'+hex(pg)+'</b> ('+(NOM[pg]||'sin nombre')+') → marco <b>0x'+hex(e[0])+'</b>; el desplazamiento <b>0x'+hex(off,3)+'</b> pasa sin cambio. Dirección física: <b>0x'+hex(pa,4)+'</b> (marco '+hex(e[0])+' × 4 KiB = 0x'+hex(e[0]<<12,4)+', más 0x'+hex(off,3)+').</span>';
+}
+function ok(perm,acc){return perm.indexOf(acc)>=0;}
+function x86(){
+  const txt=$('#c09l1-dir').value.trim();
+  const bits=+$('#c09l1-pag').value;
+  const out=$('#c09l1-out');
+  $('#c09l1-tab').innerHTML='';
+  if(!/^(0x)?[0-9a-fA-F]{1,12}$/.test(txt)){$('#c09l1-bits').innerHTML='';$('#c09l1-cad').innerHTML='';out.innerHTML='<span>Escribe hasta 12 dígitos hexadecimales (48 bits), por ejemplo <b>0x7F3A12345678</b>.</span>';return;}
+  const va=BigInt('0x'+txt.replace(/^0x/i,''));
+  const niv=[['PML4',39],['PDPT',30],['PD',21],['PT',12]].filter(n=>n[1]>=bits);
+  const partes=[];
+  niv.forEach((n,i)=>{partes.push([n[0],Number((va>>BigInt(n[1]))&0x1FFn)]);});
+  const offs=va&((1n<<BigInt(bits))-1n);
+  const dig=Math.ceil(bits/4);
+  let h='';
+  const cl=['so9a-m1','so9a-m2','so9a-m3','so9a-m4'];
+  partes.forEach((p,i)=>{h+=campo(cl[i],p[0]+' (9 bits)',bin(p[1],9)+' = '+p[1]);});
+  h+=campo('so9a-of','desplazamiento ('+bits+' bits)','0x'+offs.toString(16).toUpperCase().padStart(dig,'0'));
+  $('#c09l1-bits').innerHTML=h;
+  let c='<span>CR3</span>';
+  partes.forEach(p=>{c+='<i>→</i><span>'+p[0]+'['+p[1]+']</span>';});
+  c+='<i>→</i><span class="so9a-res">marco + 0x'+offs.toString(16).toUpperCase()+'</span>';
+  $('#c09l1-cad').innerHTML=c;
+  const tam=bits===12?'4 KiB':bits===21?'2 MiB':'1 GiB';
+  const alto=va>>47n;
+  out.innerHTML='<span>Con páginas de '+tam+', la MMU lee <b>'+partes.length+' entradas</b> de tabla ('+partes.map(p=>p[0]+' '+p[1]).join(', ')+') y suma el desplazamiento <b>0x'+offs.toString(16).toUpperCase()+'</b>: '+(partes.length+1)+' accesos a la memoria sin TLB. '+(alto?'El bit 47 vale 1: en una dirección canónica los 16 bits de arriba valdrían 1 y la dirección caería en la mitad del núcleo.':'El bit 47 vale 0: es una dirección de la mitad de usuario.')+'</span>';
+}
+function ejemplos(){
+  const c=$('#c09l1-ej');c.innerHTML='';
+  EJ[modo].forEach(d=>{const b=document.createElement('button');b.type='button';b.textContent=d;b.addEventListener('click',()=>{$('#c09l1-dir').value=d;calc();});c.appendChild(b);});
+}
+function calc(){
+  raiz.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===modo)));
+  const j=modo==='juguete';
+  $('#c09l1-proc-l').hidden=!j;$('#c09l1-acc-l').hidden=!j;$('#c09l1-pag-l').hidden=j;
+  (j?juguete:x86)();
+}
+raiz.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{modo=b.dataset.m;$('#c09l1-dir').value=EJ[modo][0];ejemplos();calc();}));
+['#c09l1-proc','#c09l1-acc','#c09l1-pag'].forEach(i=>$(i).addEventListener('change',calc));
+$('#c09l1-dir').addEventListener('input',calc);
+ejemplos();calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="09-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const ACI=1,FAL=30;
+const cache={};
+function nf(x,d){const s=x.toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function sim(n,ent,filas,guardar){
+  const tlb=new Map();let h=0,tot=0;const tira=[];
+  for(let a=0;a<n;a++)for(let b=0;b<n;b++){
+    const i=filas?a:b,j=filas?b:a;
+    const p=Math.floor((i*n+j)*4/4096);
+    tot++;
+    if(tlb.has(p)){h++;tlb.delete(p);tlb.set(p,1);if(guardar&&tira.length<200)tira.push(1);}
+    else{if(guardar&&tira.length<200)tira.push(0);tlb.set(p,1);if(tlb.size>ent)tlb.delete(tlb.keys().next().value);}
+  }
+  return {h:h,tot:tot,tira:tira};
+}
+function res(n,e,f){const k=n+'/'+e+'/'+f;if(!cache[k])cache[k]=sim(n,e,f,true);return cache[k];}
+function calc(){
+  const n=+$('#c09l2-n').value,e=+$('#c09l2-e').value,sel=$('#c09l2-r').value;
+  const rf=res(n,e,true),rc=res(n,e,false);
+  [rf,rc].forEach((r,i)=>{const p=r.h/r.tot*100;$('#c09l2-b'+i).style.width=p+'%';$('#c09l2-v'+i).textContent=nf(p,p>=99.9||p<0.1?2:1)+' %';});
+  const t=(sel==='f'?rf:rc).tira;
+  $('#c09l2-tira').innerHTML=t.map(x=>'<i class="'+(x?'':'f')+'"></i>').join('');
+  const costo=r=>(r.h*ACI+(r.tot-r.h)*FAL)/r.tot;
+  const cf=costo(rf),cc=costo(rc);
+  const filaPag=Math.max(1,Math.floor(4096/(n*4)));
+  const pags=Math.ceil(n*n*4/4096);
+  let m='La matriz ocupa <b>'+nf(pags,0)+' páginas</b>. Por filas, cada página se usa entera antes de pasar a la siguiente: <b>'+nf(rf.tot-rf.h,0)+' fallos</b> en '+nf(rf.tot,0)+' accesos (un fallo por página), costo medio '+nf(cf,2)+' ciclos. ';
+  if(rc.h===0)m+='Por columnas, cada acceso cae en una página distinta de la anterior y, cuando se vuelve a una página, la TLB ya la sacó: <b>todos los accesos fallan</b> y el costo medio sube a '+nf(cc,2)+' ciclos ('+nf(cc/cf,0)+' veces más).';
+  else if(rc.h/rc.tot>0.999)m+='Por columnas, las '+nf(pags,0)+' páginas caben en la TLB de '+e+' entradas, así que casi todo acierta: el costo medio es '+nf(cc,2)+' ciclos.';
+  else m+='Por columnas, hay '+nf(rc.tot-rc.h,0)+' fallos (costo medio '+nf(cc,2)+' ciclos, '+nf(cc/cf,1)+' veces el de por filas)'+(n<1024?': cada página guarda '+filaPag+' fila'+(filaPag>1?'s':'')+' de la matriz y por eso algunos accesos todavía aciertan.':'.');
+  if(rc.h/rc.tot<0.999)m+=' Prueba con una TLB de más entradas o una matriz más chica: cuando las '+nf(pags,0)+' páginas caben, el recorrido por columnas deja de importar.';
+  $('#c09l2-out').innerHTML='<span>'+m+'</span>';
+}
+['#c09l2-n','#c09l2-e','#c09l2-r'].forEach(i=>$(i).addEventListener('change',calc));
+calc();
+})();
+</script>
+</body>
+</html>

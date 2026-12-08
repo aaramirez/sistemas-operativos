@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hilos · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="hilos">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 04 DE 14</span><h1>Hilos: varias ejecuciones en un mismo proceso</h1><p class="lede">Un proceso es un recinto aislado con una sola línea de ejecución. Pero casi todos los programas que usas, un navegador, un editor, un servidor, hacen varias cosas a la vez dentro del mismo recinto. Este capítulo parte el proceso en dos: lo que es del recinto (memoria, archivos) y lo que es de cada ejecución (pila, registros). Esa partición se llama hilo, y le da al sistema de juguete dos llamadas nuevas, `hilo_crear` e `hilo_unir`.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Por qué hilos: concurrencia sin pagar un proceso entero</h2><div class="prose"><p>En el <a href="03-procesos.html">capítulo 3</a> un proceso tenía una sola línea de ejecución: un contador de programa que avanza por el código. Eso alcanza para el programa de la lista, que suma cinco números y termina. No alcanza para un editor que debe revisar la ortografía mientras tú escribes, ni para un servidor que atiende a mil clientes a la vez.</p></div><div class="analogia"><b>Imagínalo así</b><p>Una cocina de restaurante tiene una sola despensa, una sola nevera y un solo libro de recetas, pero varios cocineros. Cada cocinero tiene sus propias manos y su propia tabla de picar, y está en un paso distinto del pedido. Si en lugar de contratar un cocinero más abrieras un restaurante entero (con su despensa, su nevera y su libro), la cocina nueva sería más segura pero carísima, y los dos restaurantes no podrían compartir el caldo. Un <b>proceso</b> es el restaurante; un <b>hilo</b> (<i>thread</i>) es el cocinero.</p></div><div class="prose"><p>Un <b>hilo</b> es una línea de ejecución dentro de un proceso: tiene su propio contador de programa, sus propios registros y su propia pila, pero trabaja sobre la memoria y los archivos del proceso. Un proceso tiene al menos uno; con varios, el proceso hace varias cosas a la vez (en un solo núcleo, por turnos; en varios, de verdad en paralelo, como en el <a href="https://aaramirez.github.io/arquitectura-del-computador/14-multinucleo-y-energia.html" target="_blank" rel="noopener">capítulo 14 de Arquitectura</a>).</p><p>¿Por qué no usar varios procesos? Se puede, pero tres cosas salen caras:</p><ul><li><b>Crear.</b> Un proceso nuevo necesita su espacio de direcciones, su tabla de páginas y su PCB (el bloque de control, <i>Process Control Block</i>, del capítulo 3). Un hilo solo necesita una pila y unos registros guardados.</li><li><b>Cambiar.</b> Pasar de un proceso a otro obliga a cambiar la tabla de páginas, y con ella a vaciar o invalidar parte de la TLB (la caché de traducciones). Pasar de un hilo a otro del mismo proceso no cambia de memoria, así que es más barato.</li><li><b>Compartir.</b> Dos procesos aislados solo comparten datos por una tubería, memoria compartida o un <i>socket</i>, todos con copias o trámites. Dos hilos ven la misma variable con solo nombrarla.</li></ul></div><figure class="fig fig-comparacion" id="04-diagrama-1"><div class="lienzo"><svg viewBox="0 0 880 420" style="min-width:760px" role="img" aria-label="Procesos frente a hilos. A la izquierda, dos procesos: cada uno con su propio texto, datos, montículo, archivos abiertos, pila y registros, aislados por una frontera. A la derecha, un proceso con tres hilos: texto, datos, montículo, archivos abiertos y manejadores de señales son compartidos y cada hilo tiene solo su pila y sus registros. Abajo, la regla: el hilo comparte todo menos la pila y los registros." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s04d1-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DOS PROCESOS (AISLADOS) Y UN PROCESO CON TRES HILOS (COMPARTE TODO MENOS LA PILA)</text>
+<rect x="20" y="44" width="160" height="270" rx="6" class="caja"/>
+<text x="100" y="64" class="t t-b" text-anchor="middle">Proceso A</text>
+<rect x="32" y="76" width="136" height="28" rx="6" class="c-red"/>
+<text x="100" y="94" class="t t-s t-b" text-anchor="middle">texto</text>
+<rect x="32" y="108" width="136" height="28" rx="6" class="c-tra"/>
+<text x="100" y="126" class="t t-s t-b" text-anchor="middle">datos</text>
+<rect x="32" y="140" width="136" height="28" rx="6" class="c-fis"/>
+<text x="100" y="158" class="t t-s t-b" text-anchor="middle">montículo</text>
+<rect x="32" y="172" width="136" height="28" rx="6" class="c-apl"/>
+<text x="100" y="190" class="t t-s t-b" text-anchor="middle">archivos abiertos</text>
+<rect x="32" y="204" width="136" height="44" rx="6" class="c-enl"/>
+<text x="100" y="224" class="t t-s t-b" text-anchor="middle">pila y registros</text>
+<text x="100" y="239" class="t t-xs t-m" text-anchor="middle">un solo hilo</text>
+<text x="100" y="274" class="t t-xs t-m" text-anchor="middle">memoria propia</text>
+<text x="100" y="292" class="t t-xs t-m" text-anchor="middle">tabla de páginas propia</text>
+<rect x="200" y="44" width="160" height="270" rx="6" class="caja"/>
+<text x="280" y="64" class="t t-b" text-anchor="middle">Proceso B</text>
+<rect x="212" y="76" width="136" height="28" rx="6" class="c-red"/>
+<text x="280" y="94" class="t t-s t-b" text-anchor="middle">texto</text>
+<rect x="212" y="108" width="136" height="28" rx="6" class="c-tra"/>
+<text x="280" y="126" class="t t-s t-b" text-anchor="middle">datos</text>
+<rect x="212" y="140" width="136" height="28" rx="6" class="c-fis"/>
+<text x="280" y="158" class="t t-s t-b" text-anchor="middle">montículo</text>
+<rect x="212" y="172" width="136" height="28" rx="6" class="c-apl"/>
+<text x="280" y="190" class="t t-s t-b" text-anchor="middle">archivos abiertos</text>
+<rect x="212" y="204" width="136" height="44" rx="6" class="c-enl"/>
+<text x="280" y="224" class="t t-s t-b" text-anchor="middle">pila y registros</text>
+<text x="280" y="239" class="t t-xs t-m" text-anchor="middle">un solo hilo</text>
+<text x="280" y="274" class="t t-xs t-m" text-anchor="middle">memoria propia</text>
+<text x="280" y="292" class="t t-xs t-m" text-anchor="middle">tabla de páginas propia</text>
+<line x1="188" y1="180" x2="192" y2="180" class="ln s-fis" marker-end="url(#s04d1-fis)" style="stroke-width:1.5"/>
+<text x="190" y="340" class="t t-xs t-m" text-anchor="middle">sin compartir nada</text>
+<text x="190" y="356" class="t t-xs t-m" text-anchor="middle">(salvo que lo pidan: tuberías, memoria compartida)</text>
+<rect x="420" y="44" width="440" height="270" rx="6" class="caja"/>
+<text x="640" y="64" class="t t-b" text-anchor="middle">Un proceso con tres hilos</text>
+<rect x="432" y="76" width="416" height="26" rx="6" class="c-red"/>
+<text x="640" y="93" class="t t-s t-b" text-anchor="middle">texto (código)</text>
+<rect x="432" y="106" width="416" height="26" rx="6" class="c-tra"/>
+<text x="640" y="123" class="t t-s t-b" text-anchor="middle">datos (variables globales)</text>
+<rect x="432" y="136" width="416" height="26" rx="6" class="c-fis"/>
+<text x="640" y="153" class="t t-s t-b" text-anchor="middle">montículo</text>
+<rect x="432" y="166" width="416" height="26" rx="6" class="c-apl"/>
+<text x="640" y="183" class="t t-s t-b" text-anchor="middle">archivos abiertos y manejadores de señales</text>
+<text x="640" y="210" class="t t-xs t-b t-m" text-anchor="middle">COMPARTIDO POR LOS TRES HILOS</text>
+<rect x="432" y="222" width="132" height="74" rx="6" class="c-enl"/>
+<text x="498" y="257" class="t t-s t-b" text-anchor="middle">hilo T0</text>
+<text x="498" y="272" class="t t-xs t-m" text-anchor="middle">pila propia</text>
+<text x="498" y="270" class="t t-xs t-m" text-anchor="middle">registros y pc</text>
+<text x="498" y="286" class="t t-xs t-m" text-anchor="middle">propios</text>
+<rect x="574" y="222" width="132" height="74" rx="6" class="c-enl"/>
+<text x="640" y="257" class="t t-s t-b" text-anchor="middle">hilo T1</text>
+<text x="640" y="272" class="t t-xs t-m" text-anchor="middle">pila propia</text>
+<text x="640" y="270" class="t t-xs t-m" text-anchor="middle">registros y pc</text>
+<text x="640" y="286" class="t t-xs t-m" text-anchor="middle">propios</text>
+<rect x="716" y="222" width="132" height="74" rx="6" class="c-enl"/>
+<text x="782" y="257" class="t t-s t-b" text-anchor="middle">hilo T2</text>
+<text x="782" y="272" class="t t-xs t-m" text-anchor="middle">pila propia</text>
+<text x="782" y="270" class="t t-xs t-m" text-anchor="middle">registros y pc</text>
+<text x="782" y="286" class="t t-xs t-m" text-anchor="middle">propios</text>
+<text x="640" y="308" class="t" text-anchor="middle"></text>
+<rect x="20" y="372" width="840" height="36" rx="6" class="caja"/>
+<text x="440" y="394" class="t t-s" text-anchor="middle">El hilo es la unidad que el planificador reparte; el proceso es el dueño de los recursos.</text>
+</svg></div><figcaption><b>Dos procesos frente a un proceso con tres hilos.</b> A la izquierda, los procesos A y B: cada uno con su texto, sus datos, su montículo, sus archivos abiertos y una pila con registros, separados por una frontera. A la derecha, un proceso con tres hilos: el texto, los datos, el montículo, los archivos abiertos y los manejadores de señales son una sola copia compartida (arriba); cada hilo agrega únicamente su pila y sus registros (abajo). Abajo del todo, la regla: el hilo es lo que el planificador reparte, y el proceso, el dueño de los recursos.</figcaption></figure><div class="prose"><p>Para ver cuánto más barato es, mide. Esta práctica crea 200 hilos y 200 procesos que no hacen nada y cronometra los dos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Compara el costo de crear 200 hilos y 200 procesos</h3></div><p>Vas a correr un programa de Python que crea y espera 200 hilos y luego 200 procesos vacíos. No necesita instalar nada más que Python 3. Es de solo lectura: no toca archivos ni configuración. Guarda el programa como <code>hilos_vs_procesos.py</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import threading, multiprocessing, time</span>
+<span class="ln"></span>
+<span class="ln">def nada():</span>
+<span class="ln">    pass</span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    t0 = time.perf_counter()</span>
+<span class="ln">    hs = [threading.Thread(target=nada) for _ in range(200)]</span>
+<span class="ln">    for h in hs: h.start()</span>
+<span class="ln">    for h in hs: h.join()</span>
+<span class="ln">    t1 = time.perf_counter()</span>
+<span class="ln">    ps = [multiprocessing.Process(target=nada) for _ in range(200)]</span>
+<span class="ln">    for p in ps: p.start()</span>
+<span class="ln">    for p in ps: p.join()</span>
+<span class="ln">    t2 = time.perf_counter()</span>
+<span class="ln">    print(f"200 hilos:    {(t1 - t0) * 1000:8.1f} ms")</span>
+<span class="ln">    print(f"200 procesos: {(t2 - t1) * 1000:8.1f} ms")</span>
+<span class="ln">    print(f"los procesos tardaron {(t2 - t1) / (t1 - t0):.0f} veces más")</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Ahora córrelo:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python hilos_vs_procesos.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>python3 hilos_vs_procesos.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>python3 hilos_vs_procesos.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el programa dos o tres veces y anota la proporción.</span></li><li><span>Compara tu resultado con el de otra persona, o con el tuyo en otro sistema operativo.</span></li></ol><p><b>Qué observar:</b> que crear un proceso cuesta de decenas a cientos de veces más que crear un hilo. En Windows y macOS, <code>multiprocessing</code> crea cada proceso desde cero (arranca un intérprete nuevo); en Linux, hasta Python 3.13, usa <code>fork</code> (desde la 3.14 el valor por omisión es <code>forkserver</code>), que es más barato, pero sigue perdiendo. La proporción medida puede variar según el sistema y la versión de Python. En una máquina de prueba con Windows, los 200 hilos tardaron unos 40 ms y los 200 procesos, más de 5 segundos: una diferencia de unas 140 veces.</p></div></section>
+<section><h2>Qué comparten (código, montículo, archivos) y qué es propio (pila, registros)</h2><div class="prose"><p>La regla cabe en una línea: <b>los hilos comparten todo menos la pila y los registros</b>. Con más detalle:</p><div class="tbl"><table><thead><tr><th>Del proceso (compartido por todos los hilos)</th><th>De cada hilo (propio)</th></tr></thead><tbody><tr><td>Código (texto)</td><td>Contador de programa (<code>pc</code>) y registros</td></tr><tr><td>Variables globales (datos)</td><td>Pila: variables locales y direcciones de retorno</td></tr><tr><td>Montículo (<i>heap</i>)</td><td>Identificador del hilo (TID, <i>thread ID</i>)</td></tr><tr><td>Tabla de páginas</td><td>Estado (listo, en ejecución, bloqueado)</td></tr><tr><td>Archivos abiertos</td><td>Máscara de señales y prioridad</td></tr><tr><td>Identificador del proceso (PID, <i>process ID</i>), usuario y permisos</td><td>Almacenamiento local del hilo (TLS, <i>Thread-Local Storage</i>)</td></tr></tbody></table></div><p>En el sistema de juguete esto se ve en el mapa de memoria del capítulo 3, con una diferencia. El proceso conserva una sola vez el texto desde 0x0000, los datos desde 0x1000 y el montículo desde 0x2000 hacia arriba. Pero la pila que antes bajaba desde 0xFFFF ahora es la del primer hilo, <b>T0</b>, y cada hilo nuevo recibe otra página de 4 KiB para la suya: la de <b>T1</b> tiene su tope en 0xEFFF y la de <b>T2</b>, en 0xDFFF. Cada pila crece hacia abajo dentro de su página, como la de las funciones del <a href="https://aaramirez.github.io/arquitectura-del-computador/07-funciones-y-pila.html" target="_blank" rel="noopener">capítulo 7 de Arquitectura</a>.</p></div><figure class="fig fig-esquema" id="04-diagrama-2"><div class="lienzo"><svg viewBox="0 0 880 470" style="min-width:740px" role="img" aria-label="Mapa de memoria de un proceso del sistema de juguete con tres hilos, de 16 páginas de 4 KiB con direcciones de 16 bits. Texto en 0x0000, datos en 0x1000, montículo desde 0x2000 hacia arriba, espacio libre, y tres pilas de una página: la del hilo T2 con tope en 0xDFFF, la de T1 con tope en 0xEFFF y la de T0 con tope en 0xFFFF. Texto, datos y montículo son compartidos; cada pila es propia de un hilo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s04d2-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s04d2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL ESPACIO DE UN PROCESO DEL JUGUETE CON TRES HILOS (16 PÁGINAS DE 4 KiB)</text>
+<rect x="150" y="40" width="280" height="40" rx="6" class="c-red"/>
+<text x="290" y="58" class="t t-s t-b" text-anchor="middle">texto</text>
+<text x="290" y="73" class="t t-xs t-m" text-anchor="middle">página 0 · compartido</text>
+<text x="140" y="52" class="t t-s t-mono" text-anchor="end">0x0000</text>
+<rect x="150" y="84" width="280" height="40" rx="6" class="c-tra"/>
+<text x="290" y="102" class="t t-s t-b" text-anchor="middle">datos</text>
+<text x="290" y="117" class="t t-xs t-m" text-anchor="middle">página 1 · compartido</text>
+<text x="140" y="96" class="t t-s t-mono" text-anchor="end">0x1000</text>
+<rect x="150" y="128" width="280" height="56" rx="6" class="c-fis"/>
+<text x="290" y="154" class="t t-s t-b" text-anchor="middle">montículo ↓</text>
+<text x="290" y="169" class="t t-xs t-m" text-anchor="middle">páginas 2 y 3 (ejemplo) · compartido</text>
+<text x="140" y="140" class="t t-s t-mono" text-anchor="end">0x2000</text>
+<rect x="150" y="188" width="280" height="100" rx="6" class="caja"/>
+<text x="290" y="236" class="t t-s t-b" text-anchor="middle">libre</text>
+<text x="290" y="251" class="t t-xs t-m" text-anchor="middle">páginas 4 a 12</text>
+<text x="140" y="200" class="t t-s t-mono" text-anchor="end">0x4000</text>
+<rect x="150" y="292" width="280" height="40" rx="6" class="c-enl"/>
+<text x="290" y="310" class="t t-s t-b" text-anchor="middle">pila de T2</text>
+<text x="290" y="325" class="t t-xs t-m" text-anchor="middle">página 0xD · propia</text>
+<text x="140" y="304" class="t t-s t-mono" text-anchor="end">0xD000</text>
+<rect x="150" y="336" width="280" height="40" rx="6" class="c-enl"/>
+<text x="290" y="354" class="t t-s t-b" text-anchor="middle">pila de T1</text>
+<text x="290" y="369" class="t t-xs t-m" text-anchor="middle">página 0xE · propia</text>
+<text x="140" y="348" class="t t-s t-mono" text-anchor="end">0xE000</text>
+<rect x="150" y="380" width="280" height="40" rx="6" class="c-enl"/>
+<text x="290" y="398" class="t t-s t-b" text-anchor="middle">pila de T0</text>
+<text x="290" y="413" class="t t-xs t-m" text-anchor="middle">página 0xF · propia</text>
+<text x="140" y="392" class="t t-s t-mono" text-anchor="end">0xF000</text>
+<text x="140" y="432" class="t t-s t-mono" text-anchor="end">0xFFFF</text>
+<text x="290" y="436" class="t" text-anchor="middle"></text>
+<line x1="416" y1="150" x2="416" y2="180" class="ln s-fis" marker-end="url(#s04d2-fis)" style="stroke-width:1.6"/>
+<line x1="164" y1="326" x2="164" y2="300" class="ln s-enl" marker-end="url(#s04d2-enl)" style="stroke-width:1.4"/>
+<line x1="164" y1="370" x2="164" y2="344" class="ln s-enl" marker-end="url(#s04d2-enl)" style="stroke-width:1.4"/>
+<line x1="164" y1="414" x2="164" y2="388" class="ln s-enl" marker-end="url(#s04d2-enl)" style="stroke-width:1.4"/>
+<path d="M450 40 h8 v140 h-8" class="ln s-red" style="fill:none"/>
+<text x="470" y="100" class="t t-xs t-b k-red" text-anchor="start">COMPARTIDO</text>
+<text x="470" y="116" class="t t-s" text-anchor="start">los tres hilos ven las mismas</text>
+<text x="470" y="132" class="t t-s" text-anchor="start">direcciones y el mismo contenido</text>
+<path d="M450 292 h8 v128 h-8" class="ln s-enl" style="fill:none"/>
+<text x="470" y="346" class="t t-xs t-b k-enl" text-anchor="start">PROPIO</text>
+<text x="470" y="362" class="t t-s" text-anchor="start">cada hilo tiene su pila,</text>
+<text x="470" y="378" class="t t-s" text-anchor="start">su sp y sus registros</text>
+<rect x="640" y="40" width="220" height="150" rx="6" class="caja"/>
+<text x="750" y="60" class="t t-b" text-anchor="middle">Reglas del espacio</text>
+<text x="652" y="84" class="t t-s" text-anchor="start">1 página de texto + 1 de datos</text>
+<text x="652" y="104" class="t t-s" text-anchor="start">H páginas de montículo</text>
+<text x="652" y="124" class="t t-s" text-anchor="start">N páginas de pila (una por hilo)</text>
+<text x="652" y="144" class="t t-s" text-anchor="start">total ≤ 16 páginas</text>
+<text x="652" y="164" class="t t-s" text-anchor="start">si no, no hay lugar: choque</text>
+<rect x="640" y="220" width="220" height="120" rx="6" class="caja"/>
+<text x="750" y="240" class="t t-b" text-anchor="middle">Tope de cada pila</text>
+<text x="652" y="264" class="t t-s t-mono" text-anchor="start">T0  0xFFFF  (página 0xF)</text>
+<text x="652" y="284" class="t t-s t-mono" text-anchor="start">T1  0xEFFF  (página 0xE)</text>
+<text x="652" y="304" class="t t-s t-mono" text-anchor="start">T2  0xDFFF  (página 0xD)</text>
+<text x="652" y="324" class="t t-s t-mono" text-anchor="start">T3  0xCFFF  (página 0xC)</text>
+</svg></div><figcaption><b>El espacio de direcciones de un proceso con tres hilos en el juguete.</b> Una columna de 16 páginas de 4 KiB, de la dirección 0x0000 arriba a la 0xFFFF abajo: la página 0 es el texto, la 1 los datos, las páginas 2 y 3 son un montículo de ejemplo que crece hacia direcciones mayores (hacia abajo en el dibujo), las páginas 4 a 12 están libres, y las páginas 0xD, 0xE y 0xF son las pilas de T2, T1 y T0, cada una con su <code>sp</code> que crece hacia direcciones menores (hacia arriba en el dibujo). Una llave marca las tres primeras regiones como compartidas, y otra marca las tres pilas como propias. A la derecha, las reglas (el total no puede pasar de 16 páginas) y el tope de cada pila.</figcaption></figure><div class="prose"><p>Tres consecuencias:</p><ul><li>Una variable global, como un contador en la página de datos, la ven y la cambian todos los hilos. Es lo que hace útiles a los hilos, y lo que los hace peligrosos.</li><li>Una variable local vive en la pila de quien la declaró. Otro hilo no la ve por accidente. <b>Pero</b> si el hilo le pasa a otro un puntero a esa variable, el otro hilo puede leer y escribir en esa pila, porque la memoria es la misma. Un puntero a una variable local que ya salió de su función es un error clásico.</li><li>Cada hilo gasta una pila. Con direcciones de 16 bits y 16 páginas, el juguete tiene un límite visible: texto + datos + montículo + una pila por hilo no pueden pasar de 16 páginas. En una máquina real el espacio es enorme, pero cada pila reserva también un trozo (8 MiB de espacio virtual por omisión para un hilo de Linux con la biblioteca de C de GNU, <i>GNU C Library</i>, glibc; 1 MiB en Windows), y mil hilos reservan mil trozos.</li></ul></div><div class="lab" id="04-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mapa de memoria de un proceso con varios hilos: mueve el número de hilos y el montículo, y escribe variables globales y locales</h3></div><p class="hint">Elige cuántos hilos tiene el proceso y cuántas páginas de montículo, y mira cómo se reparte el espacio de 16 páginas. Sube el montículo o los hilos hasta que choquen. Selecciona un hilo y pulsa «Escribir la global x»: todos los hilos ven el cambio. Pulsa «Escribir la local y»: solo lo ve ese hilo.</p><style>
+[id="04-lab-1"] .a04a-mapa{display:grid;gap:3px;font:500 .8rem var(--f-mono)}
+[id="04-lab-1"] .a04a-fila{display:grid;grid-template-columns:62px 1fr minmax(120px,auto);gap:8px;align-items:center}
+[id="04-lab-1"] .a04a-dir{color:var(--muted);text-align:right}
+[id="04-lab-1"] .a04a-cel{border:1.5px solid var(--line);border-radius:5px;padding:2px 8px;min-height:24px;display:flex;align-items:center;background:var(--paper);color:var(--muted)}
+[id="04-lab-1"] .a04a-cel.tx{background:var(--c-red-s);border-color:var(--c-red);color:var(--ink)}
+[id="04-lab-1"] .a04a-cel.da{background:var(--c-tra-s);border-color:var(--c-tra);color:var(--ink)}
+[id="04-lab-1"] .a04a-cel.mo{background:var(--c-fis-s);border-color:var(--c-fis);color:var(--ink)}
+[id="04-lab-1"] .a04a-cel.pi{background:var(--c-enl-s);border-color:var(--c-enl);color:var(--ink)}
+[id="04-lab-1"] .a04a-cel.pi.sel{border-width:3px}
+[id="04-lab-1"] .a04a-cel.mal{background:var(--warm-soft);border-color:var(--warm);color:var(--warm);font-weight:700}
+[id="04-lab-1"] .a04a-nota{font-size:.74rem;color:var(--muted)}
+[id="04-lab-1"] table.a04a-v{border-collapse:collapse;font:500 .82rem var(--f-mono);width:100%}
+[id="04-lab-1"] table.a04a-v th,[id="04-lab-1"] table.a04a-v td{border:1px solid var(--line);padding:3px 8px;text-align:right}
+[id="04-lab-1"] table.a04a-v th:first-child,[id="04-lab-1"] table.a04a-v td:first-child{text-align:left}
+[id="04-lab-1"] table.a04a-v tr.sel td{background:var(--accent-soft)}
+[id="04-lab-1"] table.a04a-v td.cambio{color:var(--warm);font-weight:700}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="c04l1-n">Hilos del proceso</label><output id="c04l1-n-o"></output><input type="range" id="c04l1-n" min="1" max="8" step="1" value="3"></div>
+  <div class="ctl"><label for="c04l1-h">Páginas de montículo</label><output id="c04l1-h-o"></output><input type="range" id="c04l1-h" min="0" max="14" step="1" value="2"></div>
+</div>
+<div class="opciones">
+  <label>Hilo seleccionado
+    <select id="c04l1-sel"></select>
+  </label>
+</div>
+<div class="btns">
+  <button type="button" id="c04l1-gx" class="primary">Escribir la global x (en 0x1000)</button>
+  <button type="button" id="c04l1-ly">Escribir la local y (en su pila)</button>
+  <button type="button" id="c04l1-cero">Reiniciar valores</button>
+</div>
+<div class="a04a-mapa" id="c04l1-mapa" aria-hidden="true"></div>
+<table class="a04a-v" id="c04l1-tab" aria-hidden="true"></table>
+<p class="hint">Supuestos: el espacio del proceso tiene 16 páginas de 4 KiB (direcciones de 16 bits). El texto ocupa la página 0, los datos la 1 y el montículo crece desde la 2. Cada hilo recibe una página de pila, con el tope del primero en 0xFFFF, el del segundo en 0xEFFF, y así hacia abajo. El hilo Tk escribe el valor 11·(k+1).</p>
+<div class="readout texto" id="c04l1-out" aria-live="polite"></div></div><div class="prose"><p>En el juguete, el PCB del capítulo 3 se reparte en dos. El <b>PCB</b> conserva lo del proceso: la tabla de páginas, los archivos abiertos, el PID del padre. Un <b>bloque de control del hilo</b> (<i>thread control block</i>, TCB) guarda lo de cada hilo: su estado, sus 31 registros y su <code>pc</code>, y el tope de su pila. En el capítulo 3 los registros estaban en el PCB porque cada proceso tenía un solo hilo; ahora hay un TCB por hilo, y es el TCB lo que el núcleo guarda y restaura en un cambio de contexto. Linux y Windows hacen lo mismo con otros nombres (Linux, como se verá, usa una sola estructura para ambos).</p></div></section>
+<section><h2>Hilos de núcleo y de usuario; los modelos 1:1, N:1 y N:M</h2><div class="prose"><p>Un hilo puede existir en dos lugares. Un <b>hilo de núcleo</b> (<i>kernel thread</i>) lo conoce y lo planifica el núcleo: aparece en su tabla, el planificador lo despacha a un procesador y, si se bloquea, el núcleo lo sabe. Un <b>hilo de usuario</b> (<i>user thread</i>) lo crea y lo reparte una biblioteca dentro del propio proceso, sin que el núcleo se entere: para el núcleo, el proceso es una sola línea de ejecución.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un edificio de oficinas con una sola puerta giratoria (el hilo de núcleo, que el administrador del edificio ve y cuenta). Dentro de una oficina, un jefe de turno puede repartir el trabajo entre varios empleados sin que la administración se entere: cambia al empleado cada pocos minutos con una nota en una pizarra. Es rápido, pero si el empleado que tenía el teléfono se queda esperando una llamada larga, el jefe no puede pasar a otro empleado por el mismo teléfono, y toda la oficina espera. La administración, por su parte, solo ve una persona en la puerta.</p></div><div class="prose"><p>De cómo se emparejan los hilos de usuario con los de núcleo salen tres modelos:</p><ul><li><b>1:1.</b> Cada hilo de usuario tiene su propio hilo de núcleo. El núcleo ve y reparte todos. Si uno se bloquea (esperando un disco, por ejemplo), los otros siguen. Cuesta una llamada al sistema crear cada hilo. Es el modelo de <b>Linux</b> (desde la biblioteca NPTL, <i>Native POSIX Thread Library</i>, de 2003; antes usó LinuxThreads), de <b>Windows</b> y de <b>macOS</b>.</li><li><b>N:1.</b> Muchos hilos de usuario sobre un solo hilo de núcleo. Crear y cambiar de hilo es una función dentro del proceso, sin cruzar a ningún núcleo, y es muy barato. Pero el núcleo ve una sola línea de ejecución: <b>no aprovecha varios procesadores</b>, y si un hilo se bloquea en una llamada al sistema, <b>se bloquean todos</b>. Fue el modelo de los «hilos verdes» (<i>green threads</i>) de las primeras máquinas virtuales de Java.</li><li><b>N:M.</b> N hilos de usuario sobre M hilos de núcleo (con M menor o igual que N). Intenta lo mejor de los dos: hilos baratos y paralelismo real. Lo paga con complejidad: hay dos planificadores, el del núcleo y el de la biblioteca, que no se hablan, y el segundo tiene que enterarse de que un hilo de núcleo se bloqueó para reasignar el trabajo. Solaris lo intentó y lo abandonó a comienzos de los 2000 por esa complejidad. Hoy vuelve en los <i>runtimes</i> de Go y de Java con hilos virtuales, con otra receta (la siguiente sección).</li></ul></div><figure class="fig fig-comparacion" id="04-diagrama-3"><div class="lienzo"><svg viewBox="0 0 880 440" style="min-width:760px" role="img" aria-label="Tres modelos de hilos. En 1:1, cada uno de los cuatro hilos de usuario tiene su propio hilo de núcleo; si uno se bloquea, los otros siguen. En N:1, los cuatro hilos de usuario comparten un solo hilo de núcleo; si uno se bloquea en una llamada al sistema, se bloquean todos. En N:M, los cuatro hilos de usuario se reparten sobre dos hilos de núcleo, y el runtime puede reasignarlos. Ejemplos: 1:1 en Linux con NPTL, Windows y macOS; N:1 en los hilos verdes antiguos; N:M en Go y en los hilos virtuales de Java." xmlns="http://www.w3.org/2000/svg">
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">TRES MODELOS: CÓMO SE ASIGNAN LOS HILOS DE USUARIO A LOS HILOS DE NÚCLEO</text>
+<rect x="20" y="40" width="270" height="236" rx="6" class="caja"/>
+<text x="155" y="62" class="t t-b" text-anchor="middle">1:1</text>
+<text x="28" y="84" class="t t-xs t-m" text-anchor="start">en modo usuario</text>
+<rect x="30" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="58" y="109" class="t t-s t-b" text-anchor="middle">U1</text>
+<rect x="94" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="122" y="109" class="t t-s t-b" text-anchor="middle">U2</text>
+<rect x="158" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="186" y="109" class="t t-s t-b" text-anchor="middle">U3</text>
+<rect x="222" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="250" y="109" class="t t-s t-b" text-anchor="middle">U4</text>
+<line x1="28" y1="164" x2="282" y2="164" class="ln ln-d" style="stroke-width:1.2"/>
+<text x="28" y="180" class="t t-xs t-m" text-anchor="start">frontera: modo núcleo</text>
+<rect x="29.5" y="196" width="56" height="30" rx="6" class="c-red"/>
+<text x="57.5" y="215" class="t t-s t-b" text-anchor="middle">K1</text>
+<rect x="94.5" y="196" width="56" height="30" rx="6" class="c-red"/>
+<text x="122.5" y="215" class="t t-s t-b" text-anchor="middle">K2</text>
+<rect x="159.5" y="196" width="56" height="30" rx="6" class="c-red"/>
+<text x="187.5" y="215" class="t t-s t-b" text-anchor="middle">K3</text>
+<rect x="224.5" y="196" width="56" height="30" rx="6" class="c-red"/>
+<text x="252.5" y="215" class="t t-s t-b" text-anchor="middle">K4</text>
+<line x1="58" y1="120" x2="57.5" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="122" y1="120" x2="122.5" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="186" y1="120" x2="187.5" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="250" y1="120" x2="252.5" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<text x="155" y="250" class="t t-s t-m" text-anchor="middle">4 hilos de núcleo</text>
+<rect x="305" y="40" width="270" height="236" rx="6" class="caja"/>
+<text x="440" y="62" class="t t-b" text-anchor="middle">N:1</text>
+<text x="313" y="84" class="t t-xs t-m" text-anchor="start">en modo usuario</text>
+<rect x="315" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="343" y="109" class="t t-s t-b" text-anchor="middle">U1</text>
+<rect x="379" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="407" y="109" class="t t-s t-b" text-anchor="middle">U2</text>
+<rect x="443" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="471" y="109" class="t t-s t-b" text-anchor="middle">U3</text>
+<rect x="507" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="535" y="109" class="t t-s t-b" text-anchor="middle">U4</text>
+<line x1="313" y1="164" x2="567" y2="164" class="ln ln-d" style="stroke-width:1.2"/>
+<text x="313" y="180" class="t t-xs t-m" text-anchor="start">frontera: modo núcleo</text>
+<rect x="412" y="196" width="70" height="30" rx="6" class="c-red"/>
+<text x="447" y="215" class="t t-s t-b" text-anchor="middle">K1</text>
+<line x1="343" y1="120" x2="447" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="407" y1="120" x2="447" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="471" y1="120" x2="447" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="535" y1="120" x2="447" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<text x="440" y="250" class="t t-s t-m" text-anchor="middle">1 hilo de núcleo</text>
+<rect x="590" y="40" width="270" height="236" rx="6" class="caja"/>
+<text x="725" y="62" class="t t-b" text-anchor="middle">N:M  (M = 2)</text>
+<text x="598" y="84" class="t t-xs t-m" text-anchor="start">en modo usuario</text>
+<rect x="600" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="628" y="109" class="t t-s t-b" text-anchor="middle">U1</text>
+<rect x="664" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="692" y="109" class="t t-s t-b" text-anchor="middle">U2</text>
+<rect x="728" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="756" y="109" class="t t-s t-b" text-anchor="middle">U3</text>
+<rect x="792" y="90" width="56" height="30" rx="6" class="c-apl"/>
+<text x="820" y="109" class="t t-s t-b" text-anchor="middle">U4</text>
+<line x1="598" y1="164" x2="852" y2="164" class="ln ln-d" style="stroke-width:1.2"/>
+<text x="598" y="180" class="t t-xs t-m" text-anchor="start">frontera: modo núcleo</text>
+<rect x="632" y="196" width="70" height="30" rx="6" class="c-red"/>
+<text x="667" y="215" class="t t-s t-b" text-anchor="middle">K1</text>
+<rect x="762" y="196" width="70" height="30" rx="6" class="c-red"/>
+<text x="797" y="215" class="t t-s t-b" text-anchor="middle">K2</text>
+<line x1="628" y1="120" x2="667" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="692" y1="120" x2="667" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="756" y1="120" x2="797" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<line x1="820" y1="120" x2="797" y2="196" class="ln s-apl" style="stroke-width:1.3"/>
+<text x="725" y="250" class="t t-s t-m" text-anchor="middle">2 hilos de núcleo</text>
+<text x="155" y="304" class="t t-xs t-m" text-anchor="middle">Si U2 se bloquea en una lectura:</text>
+<text x="155" y="322" class="t t-s t-b" text-anchor="middle">solo U2 espera; los demás siguen</text>
+<text x="440" y="304" class="t t-xs t-m" text-anchor="middle">Si U2 se bloquea en una lectura:</text>
+<text x="440" y="322" class="t t-s t-b" text-anchor="middle">se bloquea todo el proceso</text>
+<text x="725" y="304" class="t t-xs t-m" text-anchor="middle">Si U2 se bloquea en una lectura:</text>
+<text x="725" y="322" class="t t-s t-b" text-anchor="middle">se pierde un hilo de núcleo; el runtime reasigna</text>
+<rect x="20" y="340" width="270" height="62" rx="6" class="caja"/>
+<text x="155" y="369" class="t t-s t-b" text-anchor="middle">Linux (NPTL), Windows, macOS</text>
+<text x="155" y="384" class="t t-xs t-m" text-anchor="middle">el núcleo reparte todos los hilos</text>
+<rect x="305" y="340" width="270" height="62" rx="6" class="caja"/>
+<text x="440" y="369" class="t t-s t-b" text-anchor="middle">hilos verdes antiguos</text>
+<text x="440" y="384" class="t t-xs t-m" text-anchor="middle">el núcleo no los ve; los reparte una biblioteca</text>
+<rect x="590" y="340" width="270" height="62" rx="6" class="caja"/>
+<text x="725" y="369" class="t t-s t-b" text-anchor="middle">Go, hilos virtuales de Java</text>
+<text x="725" y="384" class="t t-xs t-m" text-anchor="middle">un runtime reparte los hilos sobre pocos núcleos</text>
+<text x="440" y="428" class="t t-xs t-m" text-anchor="middle">U = hilo de usuario, K = hilo de núcleo</text>
+</svg></div><figcaption><b>Tres modelos para repartir hilos de usuario sobre hilos de núcleo.</b> Tres columnas, cada una con cuatro hilos de usuario (U1 a U4) arriba, una frontera entre el modo usuario y el modo núcleo, y los hilos de núcleo (K) abajo. En 1:1, cuatro K, uno para cada U: si U2 se bloquea, los demás siguen. En N:1, un solo K: si U2 se bloquea, se bloquea todo el proceso. En N:M con M = 2, dos K sobre los cuatro U: se pierde un hilo de núcleo, pero el <i>runtime</i> puede reasignar el resto. Debajo de cada columna, los sistemas que usan ese modelo.</figcaption></figure><div class="prose"><p>Para ver la diferencia hay que bloquear un hilo y mirar a los demás.</p></div><div class="lab" id="04-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Modelos 1:1, N:1 y N:M: bloquea un hilo de usuario en una lectura y mira si los demás siguen corriendo</h3></div><p class="hint">Elige el modelo y, en N:M, cuántos hilos de núcleo hay. Marca la casilla de la lectura bloqueante de U2 y mira en la rejilla quién se detiene. Prueba los tres modelos con y sin bloqueo, y luego marca «E/S no bloqueante» para ver cómo un <i>runtime</i> esquiva el problema sin ayuda del núcleo.</p><style>
+[id="04-lab-2"] table.a04b-g{border-collapse:separate;border-spacing:2px;font:500 .72rem var(--f-mono);width:100%}
+[id="04-lab-2"] table.a04b-g th{font-weight:600;color:var(--muted);text-align:left;white-space:nowrap;padding-right:6px}
+[id="04-lab-2"] table.a04b-g td{height:22px;min-width:9px;border-radius:3px;background:var(--paper);padding:0}
+[id="04-lab-2"] table.a04b-g td.r{background:var(--c-enl)}
+[id="04-lab-2"] table.a04b-g td.b{background:var(--warm)}
+[id="04-lab-2"] table.a04b-g td.e{background:var(--c-fis-s);border:1px solid var(--c-fis)}
+[id="04-lab-2"] table.a04b-g td.f{background:transparent}
+[id="04-lab-2"] .a04b-eje{display:flex;justify-content:space-between;font:500 .72rem var(--f-mono);color:var(--muted)}
+[id="04-lab-2"] .a04b-ley{display:flex;flex-wrap:wrap;gap:6px 14px;font:500 .78rem var(--f-display);color:var(--muted)}
+[id="04-lab-2"] .a04b-ley i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+[id="04-lab-2"] .a04b-tot{font:700 1.05rem var(--f-mono);color:var(--accent)}
+</style>
+<div class="opciones">
+  <label>Modelo de hilos
+    <select id="c04l2-mod">
+      <option value="11">1:1 (cada hilo de usuario, un hilo de núcleo)</option>
+      <option value="N1">N:1 (todos sobre un solo hilo de núcleo)</option>
+      <option value="NM" selected>N:M (varios hilos de usuario sobre M de núcleo)</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="c04l2-m">Hilos de núcleo (M)</label><output id="c04l2-m-o"></output><input type="range" id="c04l2-m" min="1" max="4" step="1" value="2"></div>
+</div>
+<div class="btns" role="group" aria-label="Opciones de bloqueo">
+  <label><input type="checkbox" id="c04l2-bq"> U2 hace una lectura bloqueante de 6 ms tras 2 unidades</label>
+  <label><input type="checkbox" id="c04l2-nb"> E/S no bloqueante: el <em>runtime</em> aparca al hilo</label>
+</div>
+<table class="a04b-g" id="c04l2-g" aria-hidden="true"></table>
+<div class="a04b-eje" aria-hidden="true"><span>1 ms</span><span id="c04l2-fin"></span></div>
+<div class="a04b-ley" aria-hidden="true">
+  <span><i style="background:var(--c-enl)"></i>ejecutando 1 unidad</span>
+  <span><i style="background:var(--warm)"></i>esperando el disco</span>
+  <span><i style="background:var(--c-fis-s);border:1px solid var(--c-fis)"></i>listo, sin hilo de núcleo libre</span>
+</div>
+<div class="a04b-tot" id="c04l2-tot"></div>
+<p class="hint">Supuestos: cuatro núcleos físicos; cuatro hilos de usuario (U1 a U4) de 10 unidades de 1 ms cada uno; los hilos de núcleo reparten por turnos, una unidad por tick. En 1:1 hay cuatro hilos de núcleo. Con la lectura bloqueante, el hilo de núcleo que la hizo queda dormido 6 ms; con E/S no bloqueante, el hilo de usuario espera aparcado y el hilo de núcleo sigue con otro.</p>
+<div class="readout texto" id="c04l2-out" aria-live="polite"></div></div><div class="prose"><p>Por qué importa la <b>E/S no bloqueante</b> (<i>non-blocking I/O</i>): en N:1 y en N:M, el <i>runtime</i> no puede dejar que un hilo se duerma dentro del núcleo, porque se dormiría el hilo de núcleo entero. Así que convierte la lectura en un pedido «avísame cuando haya datos» (con <code>epoll</code>, <code>kqueue</code> o IOCP, <i>I/O Completion Ports</i>, que son del capítulo de entrada y salida), aparca el hilo de usuario en una cola propia y sigue con otro. Cuando llegan los datos, lo vuelve a poner en marcha. El núcleo nunca ve el bloqueo.</p></div></section>
+<section><h2>pthreads y los hilos de Windows</h2><div class="prose"><p>Cada familia de sistemas ofrece su interfaz para crear hilos. En Unix es <b>pthreads</b> (<i>POSIX threads</i>, hilos de POSIX, la interfaz portable de Unix que se vio en el <a href="02-llamadas-al-sistema.html">capítulo 2</a>), definida desde 1995. Las dos llamadas básicas son <code>pthread_create</code>, que arranca un hilo en una función, y <code>pthread_join</code>, que espera a que un hilo termine y recoge lo que devolvió:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">#include &lt;pthread.h&gt;</span>
+<span class="ln">#include &lt;stdio.h&gt;</span>
+<span class="ln"></span>
+<span class="ln">void *saluda(void *arg) {</span>
+<span class="ln">    printf("hola desde el hilo %ld\n", (long)arg);</span>
+<span class="ln">    return NULL;</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">int main(void) {</span>
+<span class="ln">    pthread_t t1, t2;</span>
+<span class="ln">    pthread_create(&amp;t1, NULL, saluda, (void *)1);</span>
+<span class="ln">    pthread_create(&amp;t2, NULL, saluda, (void *)2);</span>
+<span class="ln">    pthread_join(t1, NULL);</span>
+<span class="ln">    pthread_join(t2, NULL);</span>
+<span class="ln">    return 0;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con <code>gcc -pthread saluda.c</code> el programa imprime las dos líneas, y <b>el orden puede cambiar de una corrida a otra</b>: lo decide el planificador, no el programa. Sin los <code>pthread_join</code>, <code>main</code> podría terminar, y con ella el proceso entero, antes de que los hilos impriman.</p><p>En Windows la función equivalente es <code>CreateThread</code>, que devuelve un <code>HANDLE</code> (un identificador del objeto hilo), y la espera es <code>WaitForSingleObject</code> sobre ese identificador. Los programas en C suelen preferir <code>_beginthreadex</code>, que además prepara la biblioteca estándar de C. Una diferencia de fondo: en Windows <b>el proceso no ejecuta nada por sí mismo</b>: es un contenedor de recursos, y <code>CreateProcess</code> crea también su primer hilo, el hilo principal. El planificador de Windows solo reparte hilos.</p><div class="tbl"><table><thead><tr><th>Idea</th><th>pthreads (POSIX)</th><th>Windows</th><th>Juguete</th></tr></thead><tbody><tr><td>Crear un hilo</td><td><code>pthread_create</code></td><td><code>CreateThread</code></td><td><code>hilo_crear</code> (8)</td></tr><tr><td>Esperar a que termine</td><td><code>pthread_join</code></td><td><code>WaitForSingleObject</code></td><td><code>hilo_unir</code> (9)</td></tr><tr><td>Identificador</td><td><code>pthread_self</code></td><td><code>GetCurrentThreadId</code></td><td><code>getpid</code> solo da el del proceso</td></tr><tr><td>Terminar solo este hilo</td><td><code>pthread_exit</code></td><td><code>ExitThread</code></td><td>volver de la función</td></tr></tbody></table></div><p>En el juguete, <code>hilo_crear</code> recibe en <code>a0</code> la dirección de la función de entrada y en <code>a1</code> el tope de la pila nueva, y devuelve en <code>a0</code> el identificador del hilo. <code>hilo_unir</code> recibe ese identificador y bloquea al llamador hasta que el hilo termina. Y <code>exit</code> (la llamada 3), la llame quien la llame, termina <b>el proceso entero</b>, con todos sus hilos: es lo mismo que sucede en C cuando <code>main</code> retorna.</p></div></section>
+<section><h2>Hilos ligeros de hoy: las <i>goroutines</i> y los hilos virtuales de Java vistos desde el núcleo (los modelos de concurrencia de las aplicaciones están en Backend y APIs)</h2><div class="prose"><p>Los hilos 1:1 son baratos comparados con un proceso, pero no gratis: cada uno ocupa una pila de varios KiB reservada, una entrada en las tablas del núcleo y un cambio de contexto cuando se alterna. Para un servidor con cien mil conexiones, uno por conexión es demasiado. De ahí el regreso de N:M, con una receta nueva: los hilos de usuario son muy baratos y el <i>runtime</i> sabe de E/S.</p><p>Una <b>goroutine</b> (<i>goroutine</i>) de Go es un hilo de usuario con una pila inicial de unos pocos KiB (2 KiB desde hace años) que crece cuando hace falta. El <i>runtime</i> de Go reparte las goroutines sobre un pequeño número de hilos de núcleo con tres piezas: <b>G</b>, la goroutine; <b>M</b> (<i>machine</i>), un hilo de núcleo; y <b>P</b> (<i>processor</i>), un procesador lógico que da permiso de ejecutar Go. Por omisión hay tantos P como procesadores (<code>GOMAXPROCS</code>). Cuando una goroutine hace una llamada al sistema bloqueante, su M se queda dormido en el núcleo, pero el <i>runtime</i> le <b>quita el P</b> y se lo da a otro M para que siga con las demás goroutines. Es la reasignación que el laboratorio mostró con «E/S no bloqueante».</p><p>Los <b>hilos virtuales</b> (<i>virtual threads</i>) de Java, definitivos en Java 21 (JEP, <i>JDK Enhancement Proposal</i>, propuesta de mejora de Java, número 444; septiembre de 2023), siguen la misma idea. Un hilo virtual es un objeto de la máquina virtual de Java, con una pila que vive en el montículo y crece según se usa. Cuando corre, se <b>monta</b> en un hilo de núcleo llamado <i>carrier</i> (portador); cuando hace E/S bloqueante, la máquina virtual lo <b>desmonta</b>, guarda su pila y libera al portador para otro hilo virtual. Por eso se pueden tener millones de hilos virtuales con pocas docenas de portadores.</p><p>Vistos desde el núcleo, ninguno de los dos existe. El núcleo ve unos pocos hilos 1:1 muy ocupados; todo lo demás es estructura de datos del <i>runtime</i>. Cómo programar con ellos, qué patrones de concurrencia usan los servidores y cuándo conviene un modelo u otro está en <a href="https://aaramirez.github.io/backend/temario.html" target="_blank" rel="noopener">Backend y APIs</a>.</p></div><div class="ml"><b>En la práctica</b><p><b>De un hilo por conexión a un puñado de hilos.</b> A finales de los años noventa se llamó «el problema C10k» (Dan Kegel, 1999) a servir diez mil conexiones simultáneas en un solo servidor. Con un hilo (o proceso) por conexión, diez mil conexiones eran diez mil pilas y diez mil entradas en el planificador, y los servidores tradicionales se ahogaban. La respuesta fue sacar la espera del núcleo: pocos hilos, cada uno atendiendo muchas conexiones con E/S no bloqueante (<code>epoll</code> en Linux). Los servidores como nginx y las plataformas como Node.js nacieron de esa respuesta, y Go y Java 21 la llevan dentro del <i>runtime</i>, para que el programador siga escribiendo código «un hilo por conexión» que es barato por debajo.</p></div></section>
+<section><h2>El hilo en Linux como un proceso que comparte: <code>clone</code></h2><div class="prose"><p>Linux hizo una elección poco común: <b>no tiene una estructura distinta para hilos</b>. Todo lo que el planificador reparte es una <b>tarea</b> (<i>task</i>, la estructura <code>task_struct</code>), tenga el nombre de hilo o de proceso. La diferencia entre las dos está en qué comparten, y eso lo decide una llamada al sistema, <b><code>clone</code></b>, con una lista de banderas:</p><ul><li><code>CLONE_VM</code>: comparten el espacio de direcciones (la misma tabla de páginas).</li><li><code>CLONE_FILES</code>: comparten la tabla de archivos abiertos.</li><li><code>CLONE_FS</code>: comparten el directorio actual y la raíz.</li><li><code>CLONE_SIGHAND</code>: comparten los manejadores de señales.</li><li><code>CLONE_THREAD</code>: la tarea nueva queda en el mismo <b>grupo de hilos</b> (<i>thread group</i>).</li></ul><p>Un <code>fork</code> es un <code>clone</code> <b>sin</b> esas banderas: la tarea nueva recibe una copia de todo (con <i>copy-on-write</i>, el truco del capítulo de paginación bajo demanda). Un <code>pthread_create</code> es un <code>clone</code> <b>con</b> todas: la tarea nueva usa lo mismo que la que la creó, y solo se le da una pila propia. La biblioteca <code>libc</code> hace el trabajo de reservar esa pila con <code>mmap</code>.</p></div><figure class="fig fig-flujo" id="04-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 560" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de la creación de un hilo en Linux. Participantes: el programa, la biblioteca NPTL de glibc, el núcleo y el hilo nuevo. 1, el programa llama a pthread_create. 2, la biblioteca reserva la pila con mmap. 3, llama a clone con las banderas que comparten memoria, archivos y señales, la pila nueva y el almacenamiento local. 4, el núcleo crea una tarea nueva que comparte el espacio de direcciones y le da un TID. 5, clone vuelve al hilo creador con el TID y pthread_create devuelve 0. 6, el hilo nuevo empieza en la función indicada con su propia pila. Al margen, la versión del sistema de juguete: hilo_crear es la llamada 8 y hilo_unir la 9." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s04d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s04d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s04d4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s04d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DE pthread_create A clone: CÓMO NACE UN HILO EN LINUX</text>
+<rect x="25" y="40" width="130" height="44" rx="6" class="c-enl"/>
+<text x="90" y="60" class="t t-s t-b" text-anchor="middle">Programa</text>
+<text x="90" y="75" class="t t-xs t-m" text-anchor="middle">hilo principal</text>
+<line x1="90" y1="84" x2="90" y2="535" class="vida"/>
+<rect x="225" y="40" width="130" height="44" rx="6" class="c-tra"/>
+<text x="290" y="60" class="t t-s t-b" text-anchor="middle">glibc (NPTL)</text>
+<text x="290" y="75" class="t t-xs t-m" text-anchor="middle">biblioteca</text>
+<line x1="290" y1="84" x2="290" y2="535" class="vida"/>
+<rect x="435" y="40" width="130" height="44" rx="6" class="c-red"/>
+<text x="500" y="60" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="500" y="75" class="t t-xs t-m" text-anchor="middle">modo supervisor</text>
+<line x1="500" y1="84" x2="500" y2="535" class="vida"/>
+<rect x="645" y="40" width="130" height="44" rx="6" class="c-apl"/>
+<text x="710" y="60" class="t t-s t-b" text-anchor="middle">Hilo nuevo</text>
+<text x="710" y="75" class="t t-xs t-m" text-anchor="middle">tarea del núcleo</text>
+<line x1="710" y1="84" x2="710" y2="535" class="vida"/>
+<line x1="94" y1="120" x2="286" y2="120" class="ln s-enl" marker-end="url(#s04d4-enl)" style="stroke-width:1.8"/>
+<text x="190" y="112" class="t t-s t-b k-enl" text-anchor="middle">① pthread_create(&amp;t, 0, f, 0)</text>
+<path d="M290 156 h36 v22 h-32" class="ln s-tra" marker-end="url(#s04d4-tra)" style="fill:none"/>
+<text x="336" y="160" class="t t-s t-b k-tra" text-anchor="start">② mmap: reserva la pila del hilo</text>
+<text x="336" y="176" class="t t-xs t-m" text-anchor="start">(8 MiB por omisión en glibc de x86-64)</text>
+<line x1="294" y1="218" x2="496" y2="218" class="ln s-tra" marker-end="url(#s04d4-tra)" style="stroke-width:1.8"/>
+<text x="395" y="204" class="t t-s t-b k-tra" text-anchor="middle">③ clone(banderas, pila, tls)</text>
+<text x="395" y="234" class="t t-xs t-mono" text-anchor="middle">CLONE_VM | CLONE_FILES | CLONE_FS</text>
+<text x="395" y="247" class="t t-xs t-mono" text-anchor="middle">CLONE_SIGHAND | CLONE_THREAD …</text>
+<path d="M500 280 h36 v22 h-32" class="ln s-red" marker-end="url(#s04d4-red)" style="fill:none"/>
+<text x="546" y="284" class="t t-s t-b k-red" text-anchor="start">④ crea una tarea nueva que</text>
+<text x="546" y="300" class="t t-xs t-m" text-anchor="start">comparte mm y archivos; le da un TID</text>
+<line x1="496" y1="340" x2="294" y2="340" class="ln s-red" marker-end="url(#s04d4-red)" style="stroke-width:1.8"/>
+<text x="395" y="332" class="t t-s t-b k-red" text-anchor="middle">⑤ vuelve con el TID</text>
+<line x1="286" y1="380" x2="94" y2="380" class="ln s-tra" marker-end="url(#s04d4-tra)" style="stroke-width:1.8"/>
+<text x="190" y="372" class="t t-s t-b k-tra" text-anchor="middle">pthread_create devuelve 0</text>
+<line x1="504" y1="420" x2="706" y2="420" class="ln ln-d s-red" marker-end="url(#s04d4-red)" style="stroke-width:1.8"/>
+<text x="605" y="412" class="t t-s t-b k-red" text-anchor="middle">⑥ el planificador lo despacha</text>
+<path d="M710 450 h36 v22 h-32" class="ln s-apl" marker-end="url(#s04d4-apl)" style="fill:none"/>
+<text x="756" y="454" class="t t-s t-b k-apl" text-anchor="start">ejecuta f() con</text>
+<text x="756" y="470" class="t t-xs t-m" text-anchor="start">su pila y su pc</text>
+<rect x="20" y="496" width="860" height="52" rx="6" class="caja"/>
+<text x="34" y="516" class="t t-s" text-anchor="start">Juguete: hilo_crear (llamada 8) pone en a0 la dirección de la función y en a1 el tope de la pila; hilo_unir (9) espera a que ese hilo termine.</text>
+<text x="34" y="536" class="t t-s" text-anchor="start">Linux: ps -eLf muestra cada hilo con su LWP (el TID); el primero tiene TID igual al PID, y los demás comparten el PID (el TGID).</text>
+</svg></div><figcaption><b>De <code>pthread_create</code> a <code>clone</code> en Linux.</b> Cuatro participantes con su línea de vida: el programa, la biblioteca NPTL de glibc, el núcleo y el hilo nuevo. ① El programa llama a <code>pthread_create</code>. ② La biblioteca reserva la pila con <code>mmap</code> (8 MiB por omisión en x86-64). ③ Llama a <code>clone</code> con las banderas <code>CLONE_VM</code>, <code>CLONE_FILES</code>, <code>CLONE_FS</code>, <code>CLONE_SIGHAND</code> y <code>CLONE_THREAD</code>, entre otras, la pila nueva y el almacenamiento local. ④ El núcleo crea una tarea nueva que comparte la memoria y los archivos, y le asigna un TID. ⑤ <code>clone</code> vuelve con el TID y <code>pthread_create</code> devuelve 0. ⑥ El planificador despacha al hilo nuevo, que ejecuta la función con su pila. Abajo, las equivalencias del juguete (<code>hilo_crear</code> es la llamada 8 y <code>hilo_unir</code>, la 9) y cómo se ve un hilo en <code>ps -eLf</code>.</figcaption></figure><div class="prose"><p>Hay dos números por tarea, y conviene no confundirlos. El <b>TID</b> (identificador de hilo) es único para cada tarea. El <b>TGID</b> (<i>thread group ID</i>, identificador del grupo de hilos) es el mismo para todas las tareas del mismo proceso, y es lo que <code>getpid</code> devuelve. El primer hilo de un proceso tiene TID igual a su PID; los demás tienen TID propios y el mismo PID. Para eso existe <code>gettid</code>. En <code>/proc</code>, cada proceso tiene una carpeta con su PID, y dentro de ella <code>task/</code> con una subcarpeta por hilo.</p><p>Esto explica detalles que parecen caprichos. Si mandas una señal a un PID, la recibe <b>uno cualquiera</b> de los hilos del grupo. Si un hilo llama a <code>exec</code>, el núcleo destruye a todos los demás, porque el programa que empieza es otro. Si un hilo llama a <code>fork</code>, solo el hilo que llamó queda copiado en el hijo, porque los otros no existen en la copia. Y <code>exit_group</code> (lo que usa <code>exit</code> de la biblioteca de C) termina todas las tareas del grupo, mientras el <code>exit</code> crudo termina solo la que lo llamó.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Cuenta los hilos de los programas que tienes abiertos</h3></div><p>Vas a listar los programas con más hilos de tu sesión. Son comandos de solo lectura. En macOS, <code>top</code> pide la salida de una sola muestra con <code>-l 1</code>.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-Process | Sort-Object { $_.Threads.Count } -Descending | Select-Object -First 5 Name, @{n='Hilos';e={$_.Threads.Count}}</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>(Get-Process -Id $PID).Threads.Count</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>top -l 1 -n 5 -o th -stats pid,command,th</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ps -M -p $$</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ps -eo nlwp,pid,comm --sort=-nlwp | head -6</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ps -eLf | head -8</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira cuántos hilos tiene el navegador o el editor que tengas abierto. Elige un programa y repite el comando un minuto después.</span></li><li><span>En Linux, fíjate en las columnas <code>PID</code> y <code>LWP</code> (<i>lightweight process</i>, el TID) de <code>ps -eLf</code>: el primer hilo de cada proceso tiene los dos números iguales.</span></li></ol><p><b>Qué observar:</b> que un programa que parece hacer una sola cosa tiene decenas de hilos: uno para la interfaz, otros para la red, el disco, los gráficos y las tareas de fondo. En una máquina de prueba con Windows, el sistema tenía un proceso con más de 200 hilos y un cliente de sincronización de archivos con unos 160. El número cambia con lo que haces: abre una pestaña nueva y vuelve a contar.</p></div></section>
+<section><h2>El problema que queda abierto: dos hilos tocan el mismo dato</h2><div class="prose"><p>Todo lo que hace a los hilos útiles (ver la misma memoria) trae un problema. Imagina dos hilos que suman 1 a la variable <code>contador</code>, que vale 5. En C es una línea, <code>contador++</code>. En la máquina del curso son tres instrucciones:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">lw   t0, contador     # lee 5 desde la memoria a un registro</span>
+<span class="ln">addi t0, t0, 1        # suma 1 al registro: 6</span>
+<span class="ln">sw   t0, contador     # escribe 6 en la memoria</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El núcleo puede cambiar de hilo <b>entre cualquier par de instrucciones</b> (por una interrupción del reloj, la que veremos en el capítulo de planificación). Si T1 ejecuta <code>lw</code> y justo después el núcleo pasa a T2, que ejecuta las tres, cuando T1 retoma ya tiene un <code>5</code> en su registro: suma uno, escribe <code>6</code> y <b>borra</b> el 6 que T2 acababa de escribir. Dos incrementos, un solo efecto.</p></div><figure class="fig fig-flujo" id="04-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 560" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de una condición de carrera. Participantes: el hilo T1, la variable contador en memoria con valor inicial 5, y el hilo T2. T1 ejecuta lw y lee 5. T2 ejecuta lw y también lee 5. T1 ejecuta addi y obtiene 6. T2 ejecuta addi y obtiene 6. T1 ejecuta sw y escribe 6. T2 ejecuta sw y escribe 6. El resultado es 6 en lugar de 7: se perdió una actualización. A la derecha, dos hilos que repiten esto 1.000 veces dan un resultado entre 2 y 2.000." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s04d5-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s04d5-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">contador++ NO ES UNA INSTRUCCIÓN: DOS HILOS PIERDEN UNA ACTUALIZACIÓN</text>
+<rect x="45" y="40" width="130" height="44" rx="6" class="c-enl"/>
+<text x="110" y="60" class="t t-s t-b" text-anchor="middle">Hilo T1</text>
+<text x="110" y="75" class="t t-xs t-m" text-anchor="middle">registro t0 propio</text>
+<line x1="110" y1="84" x2="110" y2="535" class="vida"/>
+<rect x="305" y="40" width="150" height="44" rx="6" class="c-fis"/>
+<text x="380" y="60" class="t t-s t-b" text-anchor="middle">contador</text>
+<text x="380" y="75" class="t t-xs t-m" text-anchor="middle">memoria · valor 5</text>
+<line x1="380" y1="84" x2="380" y2="535" class="vida"/>
+<rect x="585" y="40" width="130" height="44" rx="6" class="c-apl"/>
+<text x="650" y="60" class="t t-s t-b" text-anchor="middle">Hilo T2</text>
+<text x="650" y="75" class="t t-xs t-m" text-anchor="middle">registro t0 propio</text>
+<line x1="650" y1="84" x2="650" y2="535" class="vida"/>
+<line x1="114" y1="126" x2="376" y2="126" class="ln s-enl" marker-end="url(#s04d5-enl)" style="stroke-width:1.8"/>
+<text x="245" y="118" class="t t-s t-b k-enl" text-anchor="middle">① lw t0, contador</text>
+<text x="245" y="140" class="t t-xs t-mono" text-anchor="middle">T1: t0 = 5</text>
+<line x1="646" y1="176" x2="384" y2="176" class="ln s-apl" marker-end="url(#s04d5-apl)" style="stroke-width:1.8"/>
+<text x="515" y="168" class="t t-s t-b k-apl" text-anchor="middle">② lw t0, contador</text>
+<text x="515" y="190" class="t t-xs t-mono" text-anchor="middle">T2: t0 = 5  (aún nadie escribió)</text>
+<path d="M110 226 h34 v22 h-30" class="ln s-enl" marker-end="url(#s04d5-enl)" style="fill:none"/>
+<text x="154" y="230" class="t t-s t-b k-enl" text-anchor="start">③ addi t0, t0, 1</text>
+<text x="154" y="246" class="t t-xs t-mono" text-anchor="start">T1: t0 = 6</text>
+<path d="M650 276 h34 v22 h-30" class="ln s-apl" marker-end="url(#s04d5-apl)" style="fill:none"/>
+<text x="694" y="280" class="t t-s t-b k-apl" text-anchor="start">④ addi t0, t0, 1</text>
+<text x="694" y="296" class="t t-xs t-mono" text-anchor="start">T2: t0 = 6</text>
+<line x1="114" y1="346" x2="376" y2="346" class="ln s-enl" marker-end="url(#s04d5-enl)" style="stroke-width:1.8"/>
+<text x="245" y="338" class="t t-s t-b k-enl" text-anchor="middle">⑤ sw t0, contador</text>
+<text x="245" y="368" class="t t-xs t-mono" text-anchor="middle">contador = 6</text>
+<line x1="646" y1="406" x2="384" y2="406" class="ln s-apl" marker-end="url(#s04d5-apl)" style="stroke-width:1.8"/>
+<text x="515" y="398" class="t t-s t-b k-apl" text-anchor="middle">⑥ sw t0, contador</text>
+<text x="515" y="428" class="t t-xs t-mono" text-anchor="middle">contador = 6, y debía ser 7</text>
+<rect x="20" y="456" width="860" height="80" rx="6" class="caja"/>
+<text x="34" y="478" class="t t-s" text-anchor="start">La actualización de T1 se perdió: T2 escribió encima con un valor calculado a partir de un 5 viejo.</text>
+<text x="34" y="498" class="t t-s" text-anchor="start">Con 1.000 incrementos por hilo, lo correcto es 2.000; el peor caso teórico sin cerrojo es 2.</text>
+<text x="34" y="518" class="t t-s" text-anchor="start">Evitarlo (cerrojos, atómicas) es el tema de los capítulos de sincronización.</text>
+</svg></div><figcaption><b>Una condición de carrera con <code>contador++</code>.</b> Tres participantes: el hilo T1, la variable <code>contador</code> en la memoria (con valor 5) y el hilo T2. ① T1 ejecuta <code>lw</code> y lee 5. ② T2 ejecuta <code>lw</code> y también lee 5, porque T1 todavía no escribió. ③ T1 suma y tiene 6. ④ T2 suma y también tiene 6. ⑤ T1 escribe 6. ⑥ T2 escribe 6. El resultado es 6 y debía ser 7: la actualización de T1 se perdió. Abajo, la consecuencia a escala: con 1.000 incrementos por hilo, lo correcto es 2.000 y el peor caso teórico es 2.</figcaption></figure><div class="prose"><p>Es una <b>condición de carrera</b> (<i>race condition</i>): el resultado depende de cómo se intercalan los hilos. Si cada uno repite el incremento 1.000 veces, lo correcto es <b>2.000</b>, y sin ningún cuidado lo que sale cambia en cada corrida. Existe incluso un resultado teórico absurdo, <b>2</b>, cuando cada hilo pisa casi siempre el trabajo del otro. Dar un orden a esos accesos, con cerrojos y operaciones atómicas, es el tema de los capítulos de sincronización de la parte 2. Por ahora, la lección es la del título: compartir memoria da hilos baratos y, por lo mismo, peligrosos.</p></div><div class="caso"><b>Un caso real</b><p>En 1985 y 1987, el Therac-25, una máquina de radioterapia, provocó seis accidentes con dosis de radiación muy superiores a las debidas, con al menos tres muertes. Entre las causas que reconstruyó la investigación posterior estaba una condición de carrera: el programa tenía varias tareas que compartían variables sin coordinarse, y si el operador editaba los parámetros del tratamiento muy rápido (en pocos segundos), la tarea que movía el equipo usaba una configuración vieja mientras la pantalla mostraba la nueva. Nadie encontró el defecto en las pruebas porque dependía de una intercalación poco frecuente. Es el ejemplo clásico de por qué una carrera es peligrosa: la mayor parte del tiempo el programa funciona.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un <b>hilo</b> es una línea de ejecución dentro de un proceso: tiene su propia <b>pila</b> y sus propios <b>registros</b>, y comparte con los demás hilos el código, los datos, el montículo y los archivos. Por eso crear un hilo y cambiar entre hilos cuesta una fracción de lo que cuesta con procesos. Según quién los reparta hay tres modelos: <b>1:1</b>, con un hilo de núcleo por hilo de usuario (Linux, Windows, macOS); <b>N:1</b>, barato pero que se bloquea entero y no usa varios procesadores; y <b>N:M</b>, que combina lo mejor de ambos con un <i>runtime</i> que esquiva los bloqueos (Go, hilos virtuales de Java). En Linux un hilo es una tarea creada con <code>clone</code> y las banderas que comparten memoria y archivos. Y todo lo que se comparte es un riesgo: dos hilos que tocan el mismo dato sin orden producen condiciones de carrera.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué comparten y qué no los hilos de un mismo proceso?</summary><p>Comparten el código, los datos, el montículo, la tabla de páginas y los archivos abiertos. Cada uno tiene su propia pila, su contador de programa y sus registros.</p></details><details><summary>En el juguete, un proceso tiene tres hilos y el tope de la pila de T0 es 0xFFFF. ¿Dónde está el tope de la pila de T2?</summary><p>En 0xDFFF: cada pila ocupa una página de 4 KiB (0x1000), así que T1 baja a 0xEFFF y T2 a 0xDFFF.</p></details><details><summary>¿Por qué en el modelo N:1 un solo hilo que se bloquea en una lectura detiene a todos?</summary><p>Porque el núcleo ve un solo hilo de núcleo por proceso: al dormirse ese hilo en la llamada al sistema, ninguno de los hilos de usuario que se repartían encima puede ejecutarse.</p></details><details><summary>¿Qué diferencia hay entre un <code>fork</code> y un <code>pthread_create</code> en Linux, vistos como <code>clone</code>?</summary><p>Los dos son un <code>clone</code>. <code>fork</code> no comparte nada (la tarea nueva recibe una copia de la memoria y de los archivos); <code>pthread_create</code> usa banderas como <code>CLONE_VM</code> y <code>CLONE_FILES</code>, que hacen que la tarea nueva use la misma memoria y los mismos archivos.</p></details><details><summary>Dos hilos ejecutan <code>contador++</code> en un contador que vale 5, y el resultado final es 6. ¿Cómo pasó?</summary><p>Los dos leyeron 5 antes de que alguno escribiera, los dos sumaron 1 en su registro y los dos escribieron 6. Se perdió una actualización: es una condición de carrera.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el almacenamiento local de hilo (TLS) y cómo hace el compilador para que cada hilo vea su propia copia de una variable con el mismo nombre?<small>Pista: busca «thread-local storage fs register tp».</small></li><li>¿Cómo crece la pila de una goroutine cuando se llena, y por qué Go dejó de usar pilas segmentadas?<small>Pista: busca «Go contiguous stacks hot split problem».</small></li><li>¿Qué es el bloqueo global del intérprete de CPython (<i>Global Interpreter Lock</i>, GIL) y qué implica para los hilos de un programa en Python?<small>Pista: busca «Python GIL global interpreter lock threads».</small></li><li>¿Qué es el robo de trabajo (<i>work stealing</i>) en el planificador de un <i>runtime</i>?<small>Pista: busca «work stealing scheduler Go Java ForkJoinPool».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Concurrency: An Introduction» <small>hilos, la pila de cada uno y la condición de carrera con un contador, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man2/clone.2.html" target="_blank" rel="noopener">Manual de Linux: <code>clone(2)</code> <small>la lista completa de banderas y la diferencia entre PID, TID y TGID, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man7/pthreads.7.html" target="_blank" rel="noopener">Manual de Linux: <code>pthreads(7)</code> <small>la interfaz POSIX de hilos y cómo la implementa NPTL en Linux, en inglés</small></a><a class="vid" href="https://openjdk.org/jeps/444" target="_blank" rel="noopener">JEP 444: Virtual Threads <small>el diseño de los hilos virtuales de Java 21, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/windows/win32/procthread/creating-threads" target="_blank" rel="noopener">Microsoft Learn: Creating Threads <small><code>CreateThread</code> y el hilo como unidad de planificación en Windows, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="04-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const hx=(n,d)=>'0x'+n.toString(16).toUpperCase().padStart(d||4,'0');
+let x=0,y=[0,0,0,0,0,0,0,0],ult='';
+function estado(){return {n:+$('#c04l1-n').value,h:+$('#c04l1-h').value,s:+$('#c04l1-sel').value};}
+function llenaSel(){
+  const n=+$('#c04l1-n').value,s=$('#c04l1-sel');const act=Math.min(+s.value||0,n-1);
+  s.innerHTML='';for(let i=0;i<n;i++){const o=document.createElement('option');o.value=i;o.textContent='T'+i+(i===0?' (el principal)':'');s.appendChild(o);}
+  s.value=act;
+}
+function dibuja(msg){
+  const {n,h,s}=estado();
+  $('#c04l1-n-o').textContent=n+(n===1?' hilo':' hilos');
+  $('#c04l1-h-o').textContent=h+(h===1?' página':' páginas');
+  const m=$('#c04l1-mapa');m.innerHTML='';
+  let choque=false;
+  for(let p=0;p<16;p++){
+    let cls='',rol='libre',nota='';
+    if(p===0){cls='tx';rol='texto (código)';nota='compartido';}
+    else if(p===1){cls='da';rol='datos: x en '+hx(0x1000);nota='compartido';}
+    const enMonton=p>=2&&p<2+h, enPila=p>=16-n;
+    if(enMonton&&enPila){cls='mal';rol='CHOQUE: montículo y pila';choque=true;nota='sin espacio';}
+    else if(enMonton){cls='mo';rol='montículo';nota='compartido';}
+    else if(enPila){const t=15-p;cls='pi'+(t===s?' sel':'');rol='pila de T'+t+(t===s?'  ◄ y en '+hx(p*0x1000+0xFEC):'');nota='propia de T'+t;}
+    const f=document.createElement('div');f.className='a04a-fila';
+    f.innerHTML='<span class="a04a-dir">'+hx(p*0x1000)+'</span><span class="a04a-cel '+cls+'">'+rol+'</span><span class="a04a-nota">'+nota+'</span>';
+    m.appendChild(f);
+  }
+  let t='<tr><th>Hilo</th><th>tope de la pila</th><th>x que ve</th><th>y que ve</th></tr>';
+  for(let i=0;i<n;i++){
+    const sp=0xFFFF-i*0x1000;
+    t+='<tr'+(i===s?' class="sel"':'')+'><td>T'+i+'</td><td>'+hx(sp)+'</td><td'+(ult==='x'?' class="cambio"':'')+'>'+x+'</td><td'+(ult==='y'&&i===s?' class="cambio"':'')+'>'+y[i]+'</td></tr>';
+  }
+  $('#c04l1-tab').innerHTML=t;
+  let o=msg||'';
+  if(choque)o+=(o?' ':'')+'El montículo ('+h+' páginas) y las pilas de '+n+' hilos suman más de las 16 páginas del espacio: <b>no hay lugar</b> y el siguiente <code>hilo_crear</code> o <code>sbrk</code> fallaría. Baja el montículo o el número de hilos.';
+  else if(!o)o='Con '+n+(n===1?' hilo':' hilos')+' y '+h+' páginas de montículo quedan <b>'+(14-h-n)+'</b> páginas libres. Cada hilo agrega una pila propia y comparte lo demás. Escribe una variable y mira quién la ve.';
+  $('#c04l1-out').innerHTML='<span>'+o+'</span>';
+}
+$('#c04l1-n').addEventListener('input',()=>{llenaSel();dibuja();});
+$('#c04l1-h').addEventListener('input',()=>dibuja());
+$('#c04l1-sel').addEventListener('change',()=>{ult='';dibuja();});
+$('#c04l1-gx').addEventListener('click',()=>{
+  const {n,s}=estado();x=11*(s+1);ult='x';
+  dibuja('T'+s+' escribió <b>x = '+x+'</b> en '+hx(0x1000)+', en la página de datos. <b>Los '+n+' hilos</b> ven el mismo valor: la variable es del proceso.');
+});
+$('#c04l1-ly').addEventListener('click',()=>{
+  const {s}=estado();y[s]=11*(s+1);ult='y';
+  dibuja('T'+s+' escribió <b>y = '+y[s]+'</b> en su pila, en '+hx(0xF000-s*0x1000+0xFEC)+'. <b>Solo T'+s+'</b> ve ese valor: las otras pilas no cambiaron.');
+});
+$('#c04l1-cero').addEventListener('click',()=>{x=0;y=[0,0,0,0,0,0,0,0];ult='';dibuja();});
+llenaSel();dibuja();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="04-lab-2"]');
+const $=s=>raiz.querySelector(s);
+function sim(modelo,M,bloq,nobloq){
+  const N=4,W=10,AT=2,DUR=6;
+  const k=modelo==='11'?4:modelo==='N1'?1:M;
+  const done=[0,0,0,0],hasta=[0,0,0,0],leyo=[false,false,false,false];
+  const kb=new Array(k).fill(0);
+  const grid=[];let t=0,ptr=0;
+  while(done.some(d=>d<W)&&t<500){
+    t++;
+    const fila=new Array(N).fill('e');
+    for(let i=0;i<N;i++){if(done[i]>=W)fila[i]='f';else if(hasta[i]>=t)fila[i]='b';}
+    const corriendo=new Set();
+    const intenta=(i,kt)=>{
+      if(bloq&&i===1&&!leyo[1]&&done[1]===AT){
+        leyo[1]=true;hasta[1]=t+DUR-1;fila[1]='b';
+        if(!nobloq){kb[kt]=t+DUR-1;return 'bloquea';}
+        return 'aparca';
+      }
+      done[i]++;fila[i]='r';return 'corre';
+    };
+    if(modelo==='11'){
+      for(let i=0;i<N;i++){if(done[i]>=W||hasta[i]>=t)continue;intenta(i,i);}
+    }else{
+      for(let kt=0;kt<k;kt++){
+        if(kb[kt]>=t)continue;
+        for(let tries=0;tries<N;tries++){
+          const i=(ptr+tries)%N;
+          if(done[i]>=W||hasta[i]>=t||corriendo.has(i))continue;
+          const r=intenta(i,kt);
+          if(r==='aparca')continue;
+          corriendo.add(i);ptr=(i+1)%N;break;
+        }
+      }
+    }
+    grid.push(fila);
+  }
+  return {t,grid};
+}
+function dibuja(){
+  const mod=$('#c04l2-mod').value,M=+$('#c04l2-m').value,bq=$('#c04l2-bq').checked,nb=$('#c04l2-nb').checked;
+  $('#c04l2-m').disabled=mod!=='NM';
+  $('#c04l2-nb').disabled=!bq;
+  const kk=mod==='11'?4:mod==='N1'?1:M;
+  $('#c04l2-m-o').textContent=kk+(kk===1?' hilo de núcleo':' hilos de núcleo');
+  const r=sim(mod,M,bq,nb&&bq);
+  let h='';
+  for(let i=0;i<4;i++){
+    h+='<tr><th>U'+(i+1)+'</th>';
+    for(let t=0;t<r.t;t++)h+='<td class="'+r.grid[t][i]+'"></td>';
+    h+='</tr>';
+  }
+  $('#c04l2-g').innerHTML=h;
+  $('#c04l2-fin').textContent=r.t+' ms';
+  $('#c04l2-tot').textContent='Los cuatro terminan a los '+r.t+' ms';
+  const base=sim(mod,M,false,false).t;
+  let m='';
+  if(!bq)m='Sin bloqueos, '+(mod==='11'?'1:1 reparte los cuatro hilos en cuatro núcleos y termina en':mod==='N1'?'N:1 usa un solo hilo de núcleo, así que las 40 unidades corren una tras otra y terminan en':'con '+M+' hilo'+(M===1?'':'s')+' de núcleo, las 40 unidades se reparten y terminan en')+' <b>'+r.t+' ms</b>. Marca la lectura bloqueante de U2 y mira qué pasa con los demás.';
+  else if(mod==='11')m='En 1:1 el bloqueo es solo de U2: los otros tres terminan a los 10 ms y el total sube de '+base+' a <b>'+r.t+' ms</b> porque U2 tiene 6 ms de espera propia. El núcleo sabe que ese hilo está bloqueado y sigue con los demás.';
+  else if(mod==='N1'&&!nb)m='En N:1 el núcleo ve un solo hilo. Cuando U2 se bloquea en la lectura, <b>duerme a todos</b>: el total sube de '+base+' a <b>'+r.t+' ms</b>. Marca «E/S no bloqueante» y mira cómo el <em>runtime</em> lo evita.';
+  else if(mod==='N1')m='Con E/S no bloqueante el <em>runtime</em> aparca a U2 y sigue con los otros: el total vuelve a <b>'+r.t+' ms</b>. Es lo que hacen los <em>event loops</em> y los hilos verdes.';
+  else if(!nb)m='En N:M el hilo de núcleo que ejecutaba a U2 queda dormido 6 ms, y los demás se reparten los otros '+(M-1)+' hilo'+(M===2?'':'s')+' de núcleo: el total sube de '+base+' a <b>'+r.t+' ms</b>. Si M = 1 se comporta como N:1. Marca «E/S no bloqueante» para que el <em>runtime</em> libere el hilo.';
+  else m='Con N:M y E/S no bloqueante el <em>runtime</em> aparca a U2 y reasigna el hilo de núcleo: el total es <b>'+r.t+' ms</b>, frente a '+sim(mod,M,true,false).t+' ms con la lectura bloqueante. Así trabajan las <em>goroutines</em> de Go y los hilos virtuales de Java.';
+  $('#c04l2-out').innerHTML='<span>'+m+'</span>';
+}
+['#c04l2-mod','#c04l2-m','#c04l2-bq','#c04l2-nb'].forEach(id=>$(id).addEventListener('input',dibuja));
+dibuja();
+})();
+</script>
+</body>
+</html>

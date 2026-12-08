@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sincronización · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="sincronizacion">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 06 DE 14</span><h1>Condiciones de carrera y cerrojos</h1><p class="lede">Dos hilos suman 1 al mismo contador mil veces cada uno. Debería quedar 2.000, y casi nunca queda. El motivo es que `contador++` no es una instrucción sino tres, y el planificador puede cortar a un hilo en medio. Este capítulo muestra la carrera, formula el problema de la sección crítica, prueba soluciones solo con software y llega a la que funciona: una instrucción atómica del hardware, el cerrojo que se construye sobre ella y el futex que lo hace rápido.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Una condición de carrera: <code>contador++</code> no es una instrucción</h2><div class="prose"><p>Al final del capítulo de hilos quedó una pregunta abierta: dos hilos de un mismo proceso comparten el montículo y los datos, y por eso pueden tocar la misma variable al mismo tiempo. Veamos qué pasa.</p></div><div class="analogia"><b>Imagínalo así</b><p>Dos cajeros de un banco atienden a dos clientes que depositan en la misma cuenta, que tiene 100. Cada cajero <b>lee</b> el saldo en su pantalla, <b>suma</b> el depósito de cabeza y <b>escribe</b> el resultado. Si los dos leen 100 antes de que el otro escriba, uno escribe 110 y el otro 120: la cuenta queda con 120 en vez de 130, y un depósito desapareció sin que nadie viera un error.</p></div><div class="prose"><p>Eso mismo pasa con el programa más corto posible. Dos hilos ejecutan, cada uno, <code>contador++</code> mil veces con una variable <code>contador</code> que parte en 0. Debe quedar 2.000. En el computador del curso, <code>contador++</code> es una secuencia de tres instrucciones:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">lw   t0, (contador)     # lee el valor de la memoria a un registro</span>
+<span class="ln">addi t0, t0, 1          # le suma 1 en el registro</span>
+<span class="ln">sw   t0, (contador)     # escribe el resultado en la memoria</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El <code>(contador)</code> está simplificado: en el procesador real la dirección de <code>contador</code> ya estaría en otro registro, y ese sería el que va entre paréntesis.</p><p>El registro <code>t0</code> es propio de cada hilo (el núcleo lo guarda y lo restaura al cambiar de hilo), pero <code>contador</code> está en la memoria compartida. Si el temporizador corta a un hilo entre el <code>lw</code> y el <code>sw</code>, el otro puede leer, sumar y escribir, y cuando el primero retome, escribirá un valor viejo encima.</p></div><figure class="fig fig-flujo" id="06-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 500" style="min-width:720px" role="img" aria-label="Diagrama de secuencia de una condición de carrera. Participantes: el hilo A, la memoria con el contador y el hilo B. 1, A lee el contador con lw y obtiene 0. Se le acaba el cuanto. 2, B lee el contador y obtiene 0. 3, B suma 1 a su registro. 4, B escribe 1 en el contador. 5, A retoma con su valor viejo y suma 1: su registro vale 1. 6, A escribe 1 en el contador y pisa el valor de B. Dos incrementos dejaron el contador en 1 en vez de 2." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s061-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s061-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s061-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s061-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s061-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s061-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">DOS INCREMENTOS, UN RESULTADO: ASÍ SE PIERDE UNA SUMA</text>
+<rect x="48.0" y="40.0" width="124.0" height="44.0" rx="6" class="c-enl"/>
+<text x="110.0" y="59.0" class="t t-s t-b" text-anchor="middle">Hilo A</text>
+<text x="110.0" y="75.0" class="t t-xs t-m" text-anchor="middle">t0 propio</text>
+<line x1="110.0" y1="84.0" x2="110.0" y2="470.0" class="vida"/>
+<rect x="368.0" y="40.0" width="124.0" height="44.0" rx="6" class="c-fis"/>
+<text x="430.0" y="59.0" class="t t-s t-b" text-anchor="middle">Memoria</text>
+<text x="430.0" y="75.0" class="t t-xs t-m" text-anchor="middle">contador = 0</text>
+<line x1="430.0" y1="84.0" x2="430.0" y2="470.0" class="vida"/>
+<rect x="688.0" y="40.0" width="124.0" height="44.0" rx="6" class="c-apl"/>
+<text x="750.0" y="59.0" class="t t-s t-b" text-anchor="middle">Hilo B</text>
+<text x="750.0" y="75.0" class="t t-xs t-m" text-anchor="middle">t0 propio</text>
+<line x1="750.0" y1="84.0" x2="750.0" y2="470.0" class="vida"/>
+<line x1="426.0" y1="120.0" x2="114.0" y2="120.0" class="ln s-enl" marker-end="url(#s061-enl)" style="stroke-width:1.8"/>
+<text x="270.0" y="112.0" class="t t-s t-b k-enl" text-anchor="middle">① A: lw t0, contador</text>
+<text x="270.0" y="136.0" class="t t-xs t-mono" text-anchor="middle">t0 de A = 0</text>
+<text x="110.0" y="158.0" class="t t-xs t-m" text-anchor="middle">se agota el cuanto de A</text>
+<line x1="434.0" y1="200.0" x2="746.0" y2="200.0" class="ln s-apl" marker-end="url(#s061-apl)" style="stroke-width:1.8"/>
+<text x="590.0" y="192.0" class="t t-s t-b k-apl" text-anchor="middle">② B: lw t0, contador</text>
+<text x="590.0" y="216.0" class="t t-xs t-mono" text-anchor="middle">t0 de B = 0</text>
+<path d="M750 240 h-40 v22 h36" class="ln s-apl" marker-end="url(#s061-apl)" style="fill:none"/>
+<text x="700.0" y="246.0" class="t t-s t-b k-apl" text-anchor="end">③ B: addi t0, t0, 1</text>
+<text x="700.0" y="262.0" class="t t-xs t-mono" text-anchor="end">t0 de B = 1</text>
+<line x1="746.0" y1="320.0" x2="434.0" y2="320.0" class="ln s-apl" marker-end="url(#s061-apl)" style="stroke-width:1.8"/>
+<text x="590.0" y="312.0" class="t t-s t-b k-apl" text-anchor="middle">④ B: sw t0, contador</text>
+<text x="590.0" y="336.0" class="t t-xs t-mono" text-anchor="middle">contador = 1</text>
+<text x="110.0" y="350.0" class="t t-xs t-m" text-anchor="middle">B termina su turno; A retoma</text>
+<path d="M110 372 h40 v22 h-36" class="ln s-enl" marker-end="url(#s061-enl)" style="fill:none"/>
+<text x="160.0" y="378.0" class="t t-s t-b k-enl" text-anchor="start">⑤ A: addi t0, t0, 1</text>
+<text x="160.0" y="394.0" class="t t-xs t-mono" text-anchor="start">t0 de A = 0 + 1 = 1 (valor viejo)</text>
+<line x1="114.0" y1="440.0" x2="426.0" y2="440.0" class="ln s-enl" marker-end="url(#s061-enl)" style="stroke-width:1.8"/>
+<text x="270.0" y="432.0" class="t t-s t-b k-enl" text-anchor="middle">⑥ A: sw t0, contador</text>
+<text x="270.0" y="456.0" class="t t-xs t-mono" text-anchor="middle">contador = 1: pisa el de B</text>
+<rect x="560.0" y="400.0" width="280.0" height="60.0" rx="8" class="caja"/>
+<text x="700.0" y="424.0" class="t t-b" text-anchor="middle">Dos incrementos,</text>
+<text x="700.0" y="442.0" class="t t-b k-apl" text-anchor="middle">contador = 1 en vez de 2</text>
+</svg></div><figcaption><b>Cómo se pierde un incremento.</b> Tres participantes: el hilo A, la memoria con <code>contador</code> y el hilo B. ① A lee <code>contador</code>: 0. Se le agota el cuanto. ② B lee <code>contador</code>: también 0. ③ B suma 1 en su registro. ④ B escribe 1. ⑤ A retoma con su valor viejo y suma 1: su registro vale 1. ⑥ A escribe 1 y pisa el valor de B. Dos incrementos, un resultado de 1 en vez de 2.</figcaption></figure><div class="prose"><p>Una <b>condición de carrera</b> (<i>race condition</i>) es un error cuyo resultado depende del orden en que se intercalan los hilos. Es la clase de error más traicionera porque casi nunca se repite igual: el programa pasa mil pruebas y falla en producción un martes, y al intentar reproducirlo en el depurador, que cambia los tiempos, desaparece. Cada intercalación posible es un resultado posible: el laboratorio las recorre.</p></div><div class="lab" id="06-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Carrera visible: dos hilos incrementan un contador mil veces, intercala sus instrucciones paso a paso y encuentra el resultado incorrecto</h3></div><p class="hint">Con «Uno entero y luego el otro» el contador termina en 2.000. Con «Alternar cada k instrucciones» y k = 2 termina en 1.000. Prueba k = 3 y mira por qué da bien. Elige «El peor caso posible» para ver el mínimo, 2. Corre 20 veces al azar y compara los resultados, y luego activa el cerrojo.</p><style>
+[id="06-lab-1"] .so6a-pan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+[id="06-lab-1"] .so6a-h{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);min-width:0}
+[id="06-lab-1"] .so6a-h.on{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+[id="06-lab-1"] .so6a-h h4{margin:0 0 4px;font:700 .78rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+[id="06-lab-1"] .so6a-cod{font:500 .8rem var(--f-mono);background:var(--paper);border-radius:8px;padding:5px 6px}
+[id="06-lab-1"] .so6a-cod div{padding:1px 4px;border-radius:4px;white-space:nowrap}
+[id="06-lab-1"] .so6a-cod div.pc{background:var(--accent);color:var(--card)}
+[id="06-lab-1"] .so6a-kv{display:flex;justify-content:space-between;font:500 .82rem var(--f-mono);padding-top:3px}
+[id="06-lab-1"] .so6a-kv b{font-weight:700}
+[id="06-lab-1"] .so6a-mem{border:1.5px solid var(--warm);border-radius:10px;padding:8px 10px;background:var(--warm-soft);text-align:center;font:600 .82rem var(--f-display);color:var(--muted)}
+[id="06-lab-1"] .so6a-mem b{display:block;font:700 1.7rem var(--f-mono);color:var(--warm)}
+[id="06-lab-1"] .so6a-barra{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+[id="06-lab-1"] .so6a-barra i{display:block;height:100%;background:var(--accent);transition:width .15s}
+[id="06-lab-1"] .so6a-lista{font:500 .82rem var(--f-mono);display:flex;flex-wrap:wrap;gap:4px 8px}
+[id="06-lab-1"] .so6a-lista span{background:var(--paper);border-radius:5px;padding:1px 6px}
+[id="06-lab-1"] .so6a-lista span.mal{color:var(--warm);font-weight:700}
+[id="06-lab-1"] .so6a-lista span.bien{color:var(--good);font-weight:700}
+@media (prefers-reduced-motion: reduce){[id="06-lab-1"] .so6a-barra i{transition:none}}
+</style>
+<div class="opciones">
+  <label>Cómo se intercalan los hilos
+    <select id="c06l1-pol">
+      <option value="sec">Uno entero y luego el otro</option>
+      <option value="alt" selected>Alternar cada k instrucciones</option>
+      <option value="azar">Al azar (cada instrucción)</option>
+      <option value="peor">El peor caso posible</option>
+    </select>
+  </label>
+  <label>k (instrucciones por turno)
+    <input type="number" id="c06l1-k" min="1" max="50" step="1" value="2" style="width:5em">
+  </label>
+  <label>Semilla del azar
+    <input type="number" id="c06l1-sem" min="1" max="99" step="1" value="1" style="width:5em">
+  </label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="c06l1-n">Incrementos por hilo</label><output id="c06l1-n-o"></output><input type="range" id="c06l1-n" min="2" max="1000" step="1" value="1000"></div>
+</div>
+<div class="so6a-opc" style="font:500 .9rem var(--f-display)"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="c06l1-lock"> Proteger con un cerrojo (<code>amoswap.w</code>)</label></div>
+<div class="btns" role="group" aria-label="Control de la ejecución">
+  <button type="button" id="c06l1-pa">Paso del hilo A</button>
+  <button type="button" id="c06l1-pb">Paso del hilo B</button>
+  <button type="button" id="c06l1-ps">Paso según la política</button>
+  <button type="button" class="primary" id="c06l1-all">Ejecutar todo</button>
+  <button type="button" id="c06l1-rep">Correr 20 veces al azar</button>
+  <button type="button" id="c06l1-rs">Reiniciar</button>
+</div>
+<div class="so6a-pan" aria-hidden="true">
+  <div class="so6a-h" id="c06l1-ha"></div>
+  <div class="so6a-mem">memoria<b id="c06l1-cont">0</b><span id="c06l1-lk"></span></div>
+  <div class="so6a-h" id="c06l1-hb"></div>
+</div>
+<div class="so6a-barra" aria-hidden="true"><i id="c06l1-bar" style="width:0%"></i></div>
+<div class="so6a-lista" id="c06l1-lista" aria-hidden="true"></div>
+<div class="readout texto" id="c06l1-out" aria-live="polite"></div>
+<p class="hint">Cada hilo hace <code>contador++</code> el número de veces que pides. Sin cerrojo, ese incremento son tres instrucciones (<code>lw</code>, <code>addi</code>, <code>sw</code>) y el resultado correcto es el doble de los incrementos. Con el cerrojo se agregan la toma y la liberación. Un paso en que un hilo gira esperando el cerrojo cuenta como instrucción, pero no avanza.</p></div><div class="prose"><p>Lo que muestra el laboratorio es sorprendente: el resultado va de 2.000 (correcto) a un mínimo de <b>2</b>. Se puede construir una intercalación en que un hilo lee 0 al principio, el otro hace 999 incrementos, el primero escribe 1, el segundo lee ese 1, el primero hace los otros 999 y el segundo escribe 2. De 2.000 incrementos, solo quedaron dos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre el contador de dos hilos sin cerrojo y con cerrojo</h3></div><p>Vas a guardar un programa de Python que hace lo mismo que el laboratorio, con una pausa entre leer y escribir para forzar el cambio de hilo, y a correrlo tres veces. Guárdalo como <code>carrera.py</code>. Solo lee y escribe una variable en memoria.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import threading</span>
+<span class="ln">import time</span>
+<span class="ln"></span>
+<span class="ln">contador = 0</span>
+<span class="ln">cerrojo = threading.Lock()</span>
+<span class="ln"></span>
+<span class="ln">def sumar(n, con_cerrojo):</span>
+<span class="ln">    global contador</span>
+<span class="ln">    for _ in range(n):</span>
+<span class="ln">        if con_cerrojo:</span>
+<span class="ln">            with cerrojo:</span>
+<span class="ln">                valor = contador</span>
+<span class="ln">                time.sleep(0)</span>
+<span class="ln">                contador = valor + 1</span>
+<span class="ln">        else:</span>
+<span class="ln">            valor = contador</span>
+<span class="ln">            time.sleep(0)</span>
+<span class="ln">            contador = valor + 1</span>
+<span class="ln"></span>
+<span class="ln">def correr(con_cerrojo, n=1000):</span>
+<span class="ln">    global contador</span>
+<span class="ln">    contador = 0</span>
+<span class="ln">    hilos = [threading.Thread(target=sumar, args=(n, con_cerrojo)) for _ in range(2)]</span>
+<span class="ln">    t0 = time.perf_counter()</span>
+<span class="ln">    for h in hilos:</span>
+<span class="ln">        h.start()</span>
+<span class="ln">    for h in hilos:</span>
+<span class="ln">        h.join()</span>
+<span class="ln">    return contador, time.perf_counter() - t0</span>
+<span class="ln"></span>
+<span class="ln">for _ in range(3):</span>
+<span class="ln">    a, ta = correr(False)</span>
+<span class="ln">    b, tb = correr(True)</span>
+<span class="ln">    print(f"sin cerrojo: {a} ({ta*1000:.1f} ms)   con cerrojo: {b} ({tb*1000:.1f} ms)   esperado: 2000")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 34 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python carrera.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 carrera.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> que sin cerrojo el resultado es menor de 2.000 y cambia de una corrida a otra (en una prueba salió 1.280 y 1.000), y que con cerrojo siempre es 2.000, pero tarda más: los hilos se turnan. Sin el <code>time.sleep(0)</code>, CPython (la implementación estándar de Python) casi nunca muestra la carrera, porque su cerrojo global del intérprete (el GIL, <i>Global Interpreter Lock</i>) corta a los hilos solo en puntos concretos: el error sigue ahí, escondido, y aparece en otros lenguajes o en las versiones de Python sin GIL.</p></div></section>
+<section><h2>El problema de la sección crítica: exclusión mutua, progreso y espera acotada</h2><div class="prose"><p>El trozo de código que toca un dato compartido y que no se puede intercalar con otro hilo se llama <b>sección crítica</b> (<i>critical section</i>). En el ejemplo, son las tres instrucciones del <code>contador++</code>. El problema es diseñar un protocolo para que los hilos las ejecuten <b>de uno en uno</b>. Cada hilo repite este ciclo: una <b>sección de entrada</b> (<i>entry section</i>) que pide permiso, la sección crítica, una <b>sección de salida</b> (<i>exit section</i>) que avisa, y el resto del código.</p></div><figure class="fig fig-esquema" id="06-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 330" style="min-width:700px" role="img" aria-label="Esquema del problema de la sección crítica. Cada hilo repite un ciclo: sección de entrada, donde pide permiso; sección crítica, donde usa el dato compartido; sección de salida, donde avisa que terminó; y el resto del código. Una solución debe cumplir tres requisitos: exclusión mutua, que haya a lo sumo un hilo dentro; progreso, que si nadie está dentro y alguien quiere entrar, alguien entre en un tiempo finito; y espera acotada, que ningún hilo espere sin límite mientras otros entran una y otra vez." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s062-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s062-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s062-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s062-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s062-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s062-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">EL PROBLEMA DE LA SECCIÓN CRÍTICA: EL CICLO Y LOS TRES REQUISITOS</text>
+<rect x="20.0" y="50.0" width="180.0" height="56.0" rx="6" class="c-fis"/>
+<text x="110.0" y="75.0" class="t t-s t-b" text-anchor="middle">Sección de entrada</text>
+<text x="110.0" y="89.0" class="t t-xs t-m" text-anchor="middle">pide permiso</text>
+<line x1="202.0" y1="78.0" x2="228.0" y2="78.0" class="ln" marker-end="url(#s062-m)"/>
+<rect x="230.0" y="50.0" width="180.0" height="56.0" rx="6" class="c-apl"/>
+<text x="320.0" y="75.0" class="t t-s t-b" text-anchor="middle">SECCIÓN CRÍTICA</text>
+<text x="320.0" y="89.0" class="t t-xs t-m" text-anchor="middle">usa el dato compartido</text>
+<line x1="412.0" y1="78.0" x2="438.0" y2="78.0" class="ln" marker-end="url(#s062-m)"/>
+<rect x="440.0" y="50.0" width="180.0" height="56.0" rx="6" class="c-enl"/>
+<text x="530.0" y="75.0" class="t t-s t-b" text-anchor="middle">Sección de salida</text>
+<text x="530.0" y="89.0" class="t t-xs t-m" text-anchor="middle">avisa que terminó</text>
+<line x1="622.0" y1="78.0" x2="648.0" y2="78.0" class="ln" marker-end="url(#s062-m)"/>
+<rect x="650.0" y="50.0" width="180.0" height="56.0" rx="6" class="c-red"/>
+<text x="740.0" y="75.0" class="t t-s t-b" text-anchor="middle">Resto del código</text>
+<text x="740.0" y="89.0" class="t t-xs t-m" text-anchor="middle">no toca lo compartido</text>
+<path d="M750 108 v28 H110 v-26" class="ln ln-d" marker-end="url(#s062-m)" style="fill:none"/>
+<text x="430.0" y="130.0" class="t t-xs t-m" text-anchor="middle">y vuelve a repetir</text>
+<rect x="20.0" y="170.0" width="266.0" height="90.0" rx="8" class="caja"/>
+<text x="34.0" y="196.0" class="t t-b" text-anchor="start">Exclusión mutua</text>
+<text x="34.0" y="218.0" class="t t-s" text-anchor="start">A lo sumo un hilo dentro de la sección crítica.</text>
+<rect x="302.0" y="170.0" width="266.0" height="90.0" rx="8" class="caja"/>
+<text x="316.0" y="196.0" class="t t-b" text-anchor="start">Progreso</text>
+<text x="316.0" y="218.0" class="t t-s" text-anchor="start">Si nadie está dentro y alguien quiere entrar,</text>
+<text x="316.0" y="234.0" class="t t-s" text-anchor="start">alguien entra en un tiempo finito.</text>
+<rect x="584.0" y="170.0" width="266.0" height="90.0" rx="8" class="caja"/>
+<text x="598.0" y="196.0" class="t t-b" text-anchor="start">Espera acotada</text>
+<text x="598.0" y="218.0" class="t t-s" text-anchor="start">Ningún hilo espera sin límite mientras</text>
+<text x="598.0" y="234.0" class="t t-s" text-anchor="start">otros entran una y otra vez.</text>
+<text x="20.0" y="292.0" class="t t-s t-m" text-anchor="start">Además, ninguna solución puede suponer cuántos núcleos hay ni qué tan rápido va cada hilo.</text>
+</svg></div><figcaption><b>El ciclo de un hilo y los tres requisitos.</b> Cuatro cajas en ciclo: sección de entrada, sección crítica, sección de salida y resto del código. Debajo, los tres requisitos de una solución correcta: exclusión mutua, progreso y espera acotada.</figcaption></figure><div class="prose"><p>Una solución es correcta si cumple tres requisitos:</p><ol class="steps"><li><span><b>Exclusión mutua</b> (<i>mutual exclusion</i>): como máximo un hilo está dentro de la sección crítica.</span></li><li><span><b>Progreso</b> (<i>progress</i>): si nadie está dentro y alguien quiere entrar, la decisión de quién entra la toman solo los que quieren entrar, y no se pospone para siempre. Un protocolo que deje a todos esperando a que otro avise falla aquí.</span></li><li><span><b>Espera acotada</b> (<i>bounded waiting</i>): existe un límite de cuántas veces otros hilos pueden entrar antes que uno que lleva esperando. Sin él, un hilo puede sufrir <b>inanición</b> (<i>starvation</i>): esperar sin fin mientras otros pasan una y otra vez.</span></li></ol><p>Cumplir el primero es fácil, ¡basta con que nadie entre nunca! Lo difícil es cumplir los tres sin suponer nada sobre la velocidad de los hilos ni sobre cuántos procesadores hay. La salida más ingenua, apagar las interrupciones mientras se está dentro, evita que el temporizador corte al hilo, y los núcleos monoprocesador lo hacían así por dentro. Pero no sirve en un sistema con varios núcleos (el otro núcleo sigue corriendo), y si un programa de usuario pudiera apagarlas, un error suyo congelaría la máquina entera.</p></div></section>
+<section><h2>Soluciones solo con software: el algoritmo de Peterson y por qué falla en procesadores modernos</h2><div class="prose"><p>¿Se puede resolver con variables normales y nada más? Para dos hilos, sí: el matemático Theodorus Dekker lo hizo en los años sesenta, y en 1981 Gary Peterson publicó una versión de pocas líneas. Cada hilo <code>i</code> (con <code>j</code> el otro) usa dos variables compartidas: <code>flag[i]</code>, una bandera que dice «quiero entrar», y <code>turn</code>, que dice a quién le toca ceder.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">flag[i] = true            // quiero entrar</span>
+<span class="ln">turn = j                  // pero, si el otro también quiere, le cedo el turno</span>
+<span class="ln">while (flag[j] &amp;&amp; turn == j) ;     // espero mientras el otro quiera y sea su turno</span>
+<span class="ln">    /* sección crítica */</span>
+<span class="ln">flag[i] = false           // ya salí</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La idea es cortés: «tú primero». Si solo uno quiere entrar, <code>flag[j]</code> es falso y pasa. Si los dos quieren, los dos escriben <code>turn</code>, y el que lo escribió <b>último</b> es el que cede, porque <code>turn</code> queda apuntando a él. Entra el otro. Cumple los tres requisitos para dos hilos: la exclusión mutua porque nunca pueden valer a la vez <code>turn == 0</code> y <code>turn == 1</code>, el progreso porque si el otro no quiere, <code>flag[j]</code> es falso, y la espera acotada porque, cuando uno sale, el otro entra antes de que el primero pueda volver a pasar.</p></div><figure class="fig fig-esquema" id="06-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 450" style="min-width:760px" role="img" aria-label="Esquema del algoritmo de Peterson para dos hilos. Cada hilo i, con j igual al otro: pone flag[i] en verdadero, pone turn en j y espera mientras flag[j] sea verdadero y turn sea j; luego entra a la sección crítica y al salir pone flag[i] en falso. En la memoria compartida están flag[0], flag[1] y turn. Abajo, el caso del reordenamiento: cada hilo escribe sus banderas en un búfer y lee la bandera del otro antes de que llegue; los dos leen falso, entran juntos y la exclusión mutua se rompe." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s063-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s063-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s063-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s063-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s063-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s063-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">PETERSON: DOS BANDERAS Y UN TURNO, Y POR QUÉ EL REORDENAMIENTO LO ROMPE</text>
+<rect x="20.0" y="44.0" width="260.0" height="140.0" rx="8" class="c-enl"/>
+<text x="32.0" y="64.0" class="t t-s t-b" text-anchor="start">Hilo 0  (i = 0, j = 1)</text>
+<text x="34.0" y="88.0" class="t t-s t-mono" text-anchor="start">flag[0] = true</text>
+<text x="34.0" y="108.0" class="t t-s t-mono" text-anchor="start">turn = 1</text>
+<text x="34.0" y="128.0" class="t t-s t-mono" text-anchor="start">while (flag[1] &amp;&amp; turn == 1) ;</text>
+<text x="34.0" y="148.0" class="t t-s t-mono" text-anchor="start">sección crítica</text>
+<text x="34.0" y="168.0" class="t t-s t-mono" text-anchor="start">flag[0] = false</text>
+<rect x="580.0" y="44.0" width="260.0" height="140.0" rx="8" class="c-apl"/>
+<text x="592.0" y="64.0" class="t t-s t-b" text-anchor="start">Hilo 1  (i = 1, j = 0)</text>
+<text x="594.0" y="88.0" class="t t-s t-mono" text-anchor="start">flag[1] = true</text>
+<text x="594.0" y="108.0" class="t t-s t-mono" text-anchor="start">turn = 0</text>
+<text x="594.0" y="128.0" class="t t-s t-mono" text-anchor="start">while (flag[0] &amp;&amp; turn == 0) ;</text>
+<text x="594.0" y="148.0" class="t t-s t-mono" text-anchor="start">sección crítica</text>
+<text x="594.0" y="168.0" class="t t-s t-mono" text-anchor="start">flag[1] = false</text>
+<rect x="320.0" y="44.0" width="220.0" height="140.0" rx="8" class="c-fis"/>
+<text x="430.0" y="64.0" class="t t-s t-b" text-anchor="middle">Memoria compartida</text>
+<text x="350.0" y="100.0" class="t t-s t-mono" text-anchor="start">flag[0]</text>
+<rect x="450.0" y="86.0" width="64.0" height="20.0" rx="3" class="caja"/>
+<text x="350.0" y="128.0" class="t t-s t-mono" text-anchor="start">flag[1]</text>
+<rect x="450.0" y="114.0" width="64.0" height="20.0" rx="3" class="caja"/>
+<text x="350.0" y="156.0" class="t t-s t-mono" text-anchor="start">turn</text>
+<rect x="450.0" y="142.0" width="64.0" height="20.0" rx="3" class="caja"/>
+<text x="482.0" y="100.0" class="t t-xs" text-anchor="middle">false</text>
+<text x="482.0" y="128.0" class="t t-xs" text-anchor="middle">false</text>
+<text x="482.0" y="156.0" class="t t-xs" text-anchor="middle">0 o 1</text>
+<line x1="282.0" y1="114.0" x2="318.0" y2="114.0" class="ln" marker-end="url(#s063-m)"/>
+<line x1="578.0" y1="114.0" x2="542.0" y2="114.0" class="ln" marker-end="url(#s063-m)"/>
+<rect x="20.0" y="210.0" width="820.0" height="200.0" rx="10" class="caja"/>
+<text x="36.0" y="234.0" class="t t-xs t-b t-m" text-anchor="start">SI LAS ESCRITURAS SE REORDENAN (cada hilo las guarda en un búfer antes de llegar a la memoria)</text>
+<text x="36.0" y="262.0" class="t t-s t-b k-enl" text-anchor="start">① Hilo 0</text>
+<text x="120.0" y="262.0" class="t t-s" text-anchor="start">flag[0] = true y turn = 1 quedan en su búfer.</text>
+<text x="36.0" y="286.0" class="t t-s t-b k-enl" text-anchor="start">② Hilo 0</text>
+<text x="120.0" y="286.0" class="t t-s" text-anchor="start">lee flag[1] en la memoria: false. No espera: entra.</text>
+<text x="36.0" y="310.0" class="t t-s t-b k-apl" text-anchor="start">③ Hilo 1</text>
+<text x="120.0" y="310.0" class="t t-s" text-anchor="start">flag[1] = true y turn = 0 quedan en su búfer.</text>
+<text x="36.0" y="334.0" class="t t-s t-b k-apl" text-anchor="start">④ Hilo 1</text>
+<text x="120.0" y="334.0" class="t t-s" text-anchor="start">lee flag[0] en la memoria: false (la escritura aún no llegó). Entra.</text>
+<rect x="560.0" y="346.0" width="260.0" height="52.0" rx="6" class="c-apl"/>
+<text x="690.0" y="369.0" class="t t-s t-b" text-anchor="middle">Los dos están dentro</text>
+<text x="690.0" y="383.0" class="t t-xs t-m" text-anchor="middle">se perdió la exclusión mutua</text>
+<text x="20.0" y="428.0" class="t t-s t-m" text-anchor="start">Los procesadores y los compiladores pueden adelantar una lectura a una escritura anterior de otra dirección. La solución son las barreras de memoria.</text>
+</svg></div><figcaption><b>Peterson y su punto débil.</b> Arriba, el código de cada hilo y las tres variables compartidas: <code>flag[0]</code>, <code>flag[1]</code> y <code>turn</code>. Abajo, el fallo con memoria reordenada: cada hilo guarda sus escrituras en un búfer y lee la bandera del otro antes de que llegue; los dos leen falso y entran juntos.</figcaption></figure><div class="prose"><p>El problema aparece al llevarlo a un procesador real. Para el algoritmo, <b>el orden importa</b>: las escrituras a <code>flag[i]</code> y a <code>turn</code> deben ser visibles para el otro hilo antes de que este lea. Pero los procesadores modernos tienen <b>búferes de escritura</b> (<i>store buffers</i>): una escritura se queda en una cola privada del núcleo y llega a la memoria compartida un poco después, y mientras tanto el núcleo ya puede leer otras direcciones. En x86 (la familia de procesadores de Intel y AMD), una lectura puede adelantarse a una escritura anterior a otra dirección; en ARM (<i>Advanced RISC Machines</i>) y en RISC-V (<i>Reduced Instruction Set Computer Five</i>, el conjunto de instrucciones abierto del curso) se puede reordenar casi todo. Y los compiladores también reordenan. Con eso, los dos hilos pueden escribir su bandera, leer la del otro <b>antes</b> de que la escritura del otro llegue, ver <code>false</code> y entrar juntos.</p></div><div class="lab" id="06-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El algoritmo de Peterson animado, primero con memoria secuencial y luego con reordenamiento, y el momento en que falla</h3></div><p class="hint">Con la memoria normal, avanza los hilos en el orden que quieras (o pulsa «Un paso al azar» muchas veces): nunca entran los dos. Activa el reordenamiento y pulsa «Guion que rompe Peterson»: los dos leen false y entran. Después reinicia y prueba a vaciar el búfer del hilo 0 antes de que lea el hilo 1.</p><style>
+[id="06-lab-2"] .so6b-pan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+[id="06-lab-2"] .so6b-h{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);min-width:0}
+[id="06-lab-2"] .so6b-h.crit{border-color:var(--good);box-shadow:0 0 0 3px var(--good-soft)}
+[id="06-lab-2"] .so6b-h h4{margin:0 0 4px;font:700 .78rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+[id="06-lab-2"] .so6b-cod{font:500 .8rem var(--f-mono);background:var(--paper);border-radius:8px;padding:5px 6px}
+[id="06-lab-2"] .so6b-cod div{padding:1px 4px;border-radius:4px;white-space:nowrap}
+[id="06-lab-2"] .so6b-cod div.pc{background:var(--accent);color:var(--card)}
+[id="06-lab-2"] .so6b-cod div.sc:not(.pc){font-weight:700;color:var(--good)}
+[id="06-lab-2"] .so6b-buf{margin-top:6px;font:500 .78rem var(--f-mono);color:var(--muted);min-height:1.2em}
+[id="06-lab-2"] .so6b-buf b{color:var(--warm)}
+[id="06-lab-2"] .so6b-mem{border:1.5px solid var(--warm);border-radius:10px;padding:8px 10px;background:var(--warm-soft);font:600 .82rem var(--f-display);color:var(--muted);display:grid;gap:3px;align-content:start}
+[id="06-lab-2"] .so6b-mem div{display:flex;justify-content:space-between;font:700 .9rem var(--f-mono);color:var(--ink)}
+[id="06-lab-2"] .so6b-alerta{border-radius:8px;padding:8px 12px;font:700 .9rem var(--f-display);background:var(--warm-soft);color:var(--warm);border:1.5px solid var(--warm)}
+[id="06-lab-2"] .so6b-alerta[hidden]{display:none}
+[id="06-lab-2"] .so6b-reg{font:500 .78rem var(--f-mono);color:var(--muted);max-height:7.5em;overflow:auto;background:var(--paper);border-radius:8px;padding:5px 8px}
+</style>
+<div class="so6b-opc" style="font:500 .9rem var(--f-display)"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="c06l2-re"> Memoria con reordenamiento: cada hilo escribe primero en un búfer propio y sus escrituras llegan tarde a la memoria compartida</label></div>
+<div class="btns" role="group" aria-label="Control de la ejecución">
+  <button type="button" id="c06l2-p0">Paso del hilo 0</button>
+  <button type="button" id="c06l2-p1">Paso del hilo 1</button>
+  <button type="button" id="c06l2-v0">Vaciar el búfer del hilo 0</button>
+  <button type="button" id="c06l2-v1">Vaciar el búfer del hilo 1</button>
+  <button type="button" id="c06l2-az">Un paso al azar</button>
+  <button type="button" id="c06l2-gu">Guion que rompe Peterson</button>
+  <button type="button" id="c06l2-rs">Reiniciar</button>
+</div>
+<div class="so6b-pan" aria-hidden="true">
+  <div class="so6b-h" id="c06l2-h0"></div>
+  <div class="so6b-mem">memoria compartida<div><span>flag[0]</span><span id="c06l2-f0"></span></div><div><span>flag[1]</span><span id="c06l2-f1"></span></div><div><span>turn</span><span id="c06l2-tn"></span></div></div>
+  <div class="so6b-h" id="c06l2-h1"></div>
+</div>
+<div class="so6b-alerta" id="c06l2-al" hidden>Los dos hilos están dentro de la sección crítica a la vez: se violó la exclusión mutua.</div>
+<div class="so6b-reg" id="c06l2-reg" aria-hidden="true"></div>
+<div class="readout texto" id="c06l2-out" aria-live="polite"></div>
+<p class="hint">Cada hilo i ejecuta una sola vuelta de Peterson: pone su bandera, cede el turno al otro y espera mientras el otro quiere entrar y es su turno. Primero prueba con la memoria normal y elige quién avanza como quieras: nunca entrarán los dos. Luego activa el reordenamiento y pulsa «Guion que rompe Peterson».</p></div><div class="prose"><p>Se puede arreglar con <b>barreras de memoria</b> (<i>memory fences</i>), instrucciones que prohíben reordenar a través de ellas, y con eso Peterson vuelve a funcionar. Pero lo importante es la lección: con memoria normal y reordenamientos, los algoritmos «solo con software» son frágiles, funcionan para dos hilos y se complican con más. Los sistemas reales usan otra cosa. Cómo se definen los reordenamientos que permite cada procesador, y cómo hablar de ellos con precisión (los <b>modelos de memoria</b>), está en <a href="https://aaramirez.github.io/computacion-paralela/temario.html" target="_blank" rel="noopener">Computación paralela y GPU</a>.</p></div></section>
+<section><h2>Ayuda del hardware: <i>test-and-set</i>, intercambio y <i>compare-and-swap</i></h2><div class="prose"><p>La salida es que el hardware ofrezca una operación de <b>leer y escribir una dirección de memoria como un solo paso indivisible</b>: una <b>operación atómica</b> (<i>atomic operation</i>). Mientras se ejecuta, ningún otro núcleo puede meterse entre la lectura y la escritura. Las tres clásicas son:</p><ul><li><b>Test-and-set</b>: escribe 1 en una variable y devuelve el valor que tenía antes.</li><li><b>Intercambio</b> (<i>swap</i>, <code>xchg</code> en los procesadores x86 de Intel y AMD): intercambia el contenido de un registro con el de una dirección de memoria.</li><li><b>Compare-and-swap</b> (<i>CAS</i>, comparar e intercambiar): «si la memoria vale lo que espero, ponle este valor nuevo; si no, no hagas nada, y dime si lo logré». Es la base de casi toda la programación sin cerrojos. En x86 es <code>lock cmpxchg</code>; en ARM, una pareja <code>ldxr</code>/<code>stxr</code> o la instrucción <code>cas</code>.</li></ul><p>En RISC-V, el computador del curso las tiene dentro de la extensión «A» (<i>atomic</i>, atómica): <code>lr.w</code> y <code>sc.w</code> forman una pareja de lectura reservada y escritura condicionada, y las <b>AMO</b> (<i>Atomic Memory Operations</i>, operaciones atómicas de memoria) hacen el intercambio directamente. La que usa el curso es <b><code>amoswap.w</code></b>: lee la palabra de memoria, la guarda en el registro destino y escribe en memoria el valor de otro registro, todo como una sola operación. Con ella, un cerrojo cabe en tres instrucciones:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">        li    t0, 1</span>
+<span class="ln">espera: amoswap.w t1, t0, (a0)   # t1 = cerrojo; cerrojo = 1, sin que nadie se meta en medio</span>
+<span class="ln">        bnez  t1, espera         # si t1 era 1, el cerrojo ya estaba tomado: reintenta</span>
+<span class="ln">        ...                      # sección crítica</span>
+<span class="ln">        amoswap.w x0, x0, (a0)   # cerrojo = 0: lo libera</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Si el cerrojo valía 0, el intercambio devuelve 0 y deja 1: <b>lo tomaste</b>. Si valía 1, devuelve 1 y deja 1 (no cambió nada): lo tiene otro y hay que reintentar. Es exactamente el protocolo de «tomo la llave del baño si está colgada», pero con una sola operación indivisible para mirar y tomar. (La versión de la especificación agrega los bits <code>aq</code> y <code>rl</code>, de orden de memoria, para que las instrucciones de la sección crítica no se escapen por encima ni por debajo del cerrojo).</p></div><figure class="fig fig-flujo" id="06-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:740px" role="img" aria-label="Esquema de un cerrojo de espera activa con la instrucción atómica amoswap.w. El cerrojo vale 0 si está libre y 1 si está tomado. Fila 1: el hilo A ejecuta amoswap, lee 0 y deja 1, y entra a la sección crítica. Fila 2: el hilo B ejecuta amoswap, lee 1 y deja 1: sigue girando en el ciclo. Fila 3: A libera con un amoswap que deja 0; B vuelve a intentar, lee 0, deja 1 y entra." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s064-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s064-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s064-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s064-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s064-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s064-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">UN CERROJO CON AMOSWAP.W: INTERCAMBIAR ES LEER Y ESCRIBIR SIN QUE NADIE SE META EN MEDIO</text>
+<text x="20.0" y="52.0" class="t t-xs t-b t-m" text-anchor="start">cerrojo antes</text>
+<text x="220.0" y="52.0" class="t t-xs t-b t-m" text-anchor="start">instrucción atómica</text>
+<text x="520.0" y="52.0" class="t t-xs t-b t-m" text-anchor="start">qué pasa</text>
+<text x="760.0" y="52.0" class="t t-xs t-b t-m" text-anchor="middle">cerrojo después</text>
+<rect x="20.0" y="66.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="65.0" y="94.0" class="t t-s t-b" text-anchor="middle">0</text>
+<rect x="130.0" y="66.0" width="340.0" height="48.0" rx="6" class="c-enl"/>
+<text x="142.0" y="86.0" class="t t-s t-b t-mono" text-anchor="start">① A: amoswap.w t1, t0, (cerrojo)</text>
+<text x="142.0" y="104.0" class="t t-xs t-m" text-anchor="start">t0 = 1; devuelve t1 = 0</text>
+<line x1="112.0" y1="90.0" x2="128.0" y2="90.0" class="ln" marker-end="url(#s064-m)"/>
+<text x="490.0" y="94.0" class="t t-s" text-anchor="start">A ve 0: tomó el cerrojo y entra</text>
+<rect x="715.0" y="66.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="760.0" y="94.0" class="t t-s t-b" text-anchor="middle">1</text>
+<line x1="472.0" y1="90.0" x2="488.0" y2="90.0" class="ln"/>
+<rect x="20.0" y="144.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="65.0" y="172.0" class="t t-s t-b" text-anchor="middle">1</text>
+<rect x="130.0" y="144.0" width="340.0" height="48.0" rx="6" class="c-apl"/>
+<text x="142.0" y="164.0" class="t t-s t-b t-mono" text-anchor="start">② B: amoswap.w t1, t0, (cerrojo)</text>
+<text x="142.0" y="182.0" class="t t-xs t-m" text-anchor="start">t0 = 1; devuelve t1 = 1</text>
+<line x1="112.0" y1="168.0" x2="128.0" y2="168.0" class="ln" marker-end="url(#s064-m)"/>
+<text x="490.0" y="172.0" class="t t-s" text-anchor="start">B ve 1: ya estaba tomado; vuelve a intentar</text>
+<rect x="715.0" y="144.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="760.0" y="172.0" class="t t-s t-b" text-anchor="middle">1</text>
+<line x1="472.0" y1="168.0" x2="488.0" y2="168.0" class="ln"/>
+<rect x="20.0" y="222.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="65.0" y="250.0" class="t t-s t-b" text-anchor="middle">1</text>
+<rect x="130.0" y="222.0" width="340.0" height="48.0" rx="6" class="c-enl"/>
+<text x="142.0" y="242.0" class="t t-s t-b t-mono" text-anchor="start">③ A: amoswap.w x0, x0, (cerrojo)</text>
+<text x="142.0" y="260.0" class="t t-xs t-m" text-anchor="start">escribe 0; no necesita leer</text>
+<line x1="112.0" y1="246.0" x2="128.0" y2="246.0" class="ln" marker-end="url(#s064-m)"/>
+<text x="490.0" y="250.0" class="t t-s" text-anchor="start">A sale: libera el cerrojo</text>
+<rect x="715.0" y="222.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="760.0" y="250.0" class="t t-s t-b" text-anchor="middle">0</text>
+<line x1="472.0" y1="246.0" x2="488.0" y2="246.0" class="ln"/>
+<rect x="20.0" y="300.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="65.0" y="328.0" class="t t-s t-b" text-anchor="middle">0</text>
+<rect x="130.0" y="300.0" width="340.0" height="48.0" rx="6" class="c-apl"/>
+<text x="142.0" y="320.0" class="t t-s t-b t-mono" text-anchor="start">④ B: amoswap.w t1, t0, (cerrojo)</text>
+<text x="142.0" y="338.0" class="t t-xs t-m" text-anchor="start">t0 = 1; devuelve t1 = 0</text>
+<line x1="112.0" y1="324.0" x2="128.0" y2="324.0" class="ln" marker-end="url(#s064-m)"/>
+<text x="490.0" y="328.0" class="t t-s" text-anchor="start">B ve 0: toma el cerrojo y entra</text>
+<rect x="715.0" y="300.0" width="90.0" height="48.0" rx="6" class="c-fis"/>
+<text x="760.0" y="328.0" class="t t-s t-b" text-anchor="middle">1</text>
+<line x1="472.0" y1="324.0" x2="488.0" y2="324.0" class="ln"/>
+<text x="20.0" y="392.0" class="t t-s t-m" text-anchor="start">El cerrojo vale 1 mientras alguien lo tiene. «aq» y «rl» en la versión real son bits de orden de memoria.</text>
+</svg></div><figcaption><b>Un cerrojo con <code>amoswap.w</code>.</b> Cuatro pasos en orden entre dos hilos, cada uno con el valor del cerrojo antes, la instrucción atómica, qué pasa y el valor después. ① A toma el cerrojo (0 → 1). ② B intenta y ve 1: sigue girando. ③ A lo libera (→ 0). ④ B lo toma.</figcaption></figure><div class="prose"><p>La operación <b>lee y escribe en un solo paso</b> gracias a la coherencia de la caché: el núcleo que ejecuta una AMO consigue la línea de caché en exclusiva y no la suelta hasta terminar. Por eso las atómicas cuestan más que una escritura común, y por eso no deben usarse sin necesidad (el protocolo de coherencia está en el <a href="https://aaramirez.github.io/arquitectura-del-computador/12-la-cache.html" target="_blank" rel="noopener">capítulo de Arquitectura sobre la caché</a> y el de <a href="https://aaramirez.github.io/arquitectura-del-computador/14-multinucleo-y-energia.html" target="_blank" rel="noopener">muchos núcleos</a>).</p></div></section>
+<section><h2>Cerrojos de espera activa (<i>spinlocks</i>) frente a cerrojos que duermen</h2><div class="prose"><p>El cerrojo de arriba es un <b>cerrojo de espera activa</b> (<i>spinlock</i>): el hilo que no lo consigue <b>gira</b> en un ciclo, preguntando y preguntando, y gasta CPU (<i>Central Processing Unit</i>, unidad central de procesamiento) mientras espera. Es perfecto cuando la sección crítica es cortísima (unas pocas instrucciones) y no hay manera de que el hilo que tiene el cerrojo se duerma. Es lo que el propio núcleo usa para proteger sus estructuras, como la cola de listos del capítulo anterior, en las que además se apagan las interrupciones mientras se tiene el cerrojo.</p><p>En un programa de usuario, girar es un desperdicio: si el hilo que tiene el cerrojo fue sacado de la CPU por el planificador, el que gira malgasta todo su cuanto sin que el otro pueda avanzar. Para eso están los <b>cerrojos que duermen</b> (<i>sleeping locks</i>, <i>mutex</i>, de <i>mutual exclusion</i>): si no se consigue el cerrojo, el hilo se <b>bloquea</b>, sale de la cola de listos y el núcleo lo despierta cuando el cerrojo se libera. Cuesta más, porque dormir y despertar implican llamadas al sistema y cambios de contexto, pero la CPU queda libre para quien pueda usarla.</p><p>La regla práctica: <b>gira si lo que vas a esperar es menos que lo que cuesta dormir</b> (unos microsegundos), y duerme si es más. Los cerrojos reales son <b>híbridos</b>: giran unas pocas veces y, si no consiguen entrar, duermen.</p></div></section>
+<section><h2>El <i>futex</i> de Linux: rápido cuando no hay disputa</h2><div class="prose"><p>Un mutex ideal tendría estas dos propiedades: <b>sin disputa</b>, que cueste una sola instrucción atómica y nada de núcleo; <b>con disputa</b>, que duerma de verdad. El <b>futex</b> (<i>fast user-space mutex</i>, mutex rápido de espacio de usuario), de Linux (2002), lo logra repartiendo el trabajo. El cerrojo es una simple palabra en la memoria del programa. Tomarlo y soltarlo se hace <b>en espacio de usuario</b> con una instrucción atómica: si funciona, no se llama al núcleo. Solo si hay disputa, el hilo llama a <code>futex(FUTEX_WAIT)</code> con la dirección de la palabra y el valor que cree que tiene: el núcleo comprueba que <b>sigue valiendo eso</b>, para no dormirse tras un despertar perdido, y lo duerme. Al soltar, si había alguien esperando, el hilo llama a <code>futex(FUTEX_WAKE)</code>.</p></div><figure class="fig fig-flujo" id="06-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 570" style="min-width:740px" role="img" aria-label="Diagrama de secuencia de un futex. Participantes: el hilo A, la palabra del cerrojo en memoria de usuario, el núcleo y el hilo B. 1, A toma el cerrojo con una instrucción atómica en espacio de usuario, sin llamada al sistema. 2, B intenta tomarlo y falla. 3, B llama a futex_esperar y el núcleo, 4, comprueba que el valor sigue en 1 y duerme a B. 5, A libera el cerrojo, 6, llama a futex_despertar y 7, el núcleo despierta a B. 8, B reintenta la instrucción atómica y lo toma. Solo la disputa cuesta llamadas al sistema." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s065-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s065-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s065-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s065-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s065-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s065-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">EL FUTEX: RÁPIDO SIN DISPUTA, EL NÚCLEO SOLO INTERVIENE SI HAY ESPERA</text>
+<rect x="41.0" y="40.0" width="118.0" height="44.0" rx="6" class="c-enl"/>
+<text x="100.0" y="59.0" class="t t-s t-b" text-anchor="middle">Hilo A</text>
+<text x="100.0" y="75.0" class="t t-xs t-m" text-anchor="middle">tiene el cerrojo</text>
+<line x1="100.0" y1="84.0" x2="100.0" y2="545.0" class="vida"/>
+<rect x="241.0" y="40.0" width="118.0" height="44.0" rx="6" class="c-fis"/>
+<text x="300.0" y="59.0" class="t t-s t-b" text-anchor="middle">Cerrojo</text>
+<text x="300.0" y="75.0" class="t t-xs t-m" text-anchor="middle">palabra en memoria</text>
+<line x1="300.0" y1="84.0" x2="300.0" y2="545.0" class="vida"/>
+<rect x="461.0" y="40.0" width="118.0" height="44.0" rx="6" class="c-red"/>
+<text x="520.0" y="59.0" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="520.0" y="75.0" class="t t-xs t-m" text-anchor="middle">cola de espera</text>
+<line x1="520.0" y1="84.0" x2="520.0" y2="545.0" class="vida"/>
+<rect x="681.0" y="40.0" width="118.0" height="44.0" rx="6" class="c-apl"/>
+<text x="740.0" y="59.0" class="t t-s t-b" text-anchor="middle">Hilo B</text>
+<text x="740.0" y="75.0" class="t t-xs t-m" text-anchor="middle">quiere el cerrojo</text>
+<line x1="740.0" y1="84.0" x2="740.0" y2="545.0" class="vida"/>
+<line x1="104.0" y1="120.0" x2="296.0" y2="120.0" class="ln s-enl" marker-end="url(#s065-enl)" style="stroke-width:1.8"/>
+<text x="200.0" y="112.0" class="t t-s t-b k-enl" text-anchor="middle">① A: 0 → 1, atómico</text>
+<text x="200.0" y="136.0" class="t t-xs t-mono" text-anchor="middle">sin llamada al sistema</text>
+<line x1="736.0" y1="180.0" x2="304.0" y2="180.0" class="ln s-apl" marker-end="url(#s065-apl)" style="stroke-width:1.8"/>
+<text x="520.0" y="172.0" class="t t-s t-b k-apl" text-anchor="middle">② B: intenta 0 → 1</text>
+<text x="520.0" y="196.0" class="t t-xs t-mono" text-anchor="middle">falla: vale 1</text>
+<line x1="736.0" y1="240.0" x2="524.0" y2="240.0" class="ln s-apl" marker-end="url(#s065-apl)" style="stroke-width:1.8"/>
+<text x="630.0" y="232.0" class="t t-s t-b k-apl" text-anchor="middle">③ futex_esperar(&amp;cerrojo, 1)</text>
+<text x="630.0" y="256.0" class="t t-xs t-mono" text-anchor="middle">ecall: cruza al núcleo</text>
+<path d="M520 282 h40 v22 h-36" class="ln s-red" marker-end="url(#s065-red)" style="fill:none"/>
+<text x="570.0" y="288.0" class="t t-s t-b k-red" text-anchor="start">④ ¿sigue en 1? duerme a B</text>
+<text x="570.0" y="304.0" class="t t-xs t-mono" text-anchor="start">B sale de la cola de listos</text>
+<line x1="104.0" y1="340.0" x2="296.0" y2="340.0" class="ln s-enl" marker-end="url(#s065-enl)" style="stroke-width:1.8"/>
+<text x="200.0" y="332.0" class="t t-s t-b k-enl" text-anchor="middle">⑤ A: pone 0</text>
+<text x="200.0" y="356.0" class="t t-xs t-mono" text-anchor="middle">ve que hay esperando</text>
+<line x1="104.0" y1="396.0" x2="516.0" y2="396.0" class="ln s-enl" marker-end="url(#s065-enl)" style="stroke-width:1.8"/>
+<text x="310.0" y="388.0" class="t t-s t-b k-enl" text-anchor="middle">⑥ futex_despertar(&amp;cerrojo, 1)</text>
+<text x="310.0" y="412.0" class="t t-xs t-mono" text-anchor="middle">ecall</text>
+<line x1="524.0" y1="456.0" x2="736.0" y2="456.0" class="ln s-red" marker-end="url(#s065-red)" style="stroke-width:1.8"/>
+<text x="630.0" y="448.0" class="t t-s t-b k-red" text-anchor="middle">⑦ despierta a B</text>
+<text x="630.0" y="472.0" class="t t-xs t-mono" text-anchor="middle">B vuelve a la cola de listos</text>
+<line x1="736.0" y1="516.0" x2="304.0" y2="516.0" class="ln s-apl" marker-end="url(#s065-apl)" style="stroke-width:1.8"/>
+<text x="520.0" y="508.0" class="t t-s t-b k-apl" text-anchor="middle">⑧ B reintenta: 0 → 1</text>
+<text x="520.0" y="532.0" class="t t-xs t-mono" text-anchor="middle">lo toma</text>
+<rect x="764.0" y="100.0" width="10.0" height="60.0" rx="3" class="c-enl"/>
+<text x="780.0" y="126.0" class="t t-s t-b" text-anchor="start">sin disputa:</text>
+<text x="780.0" y="142.0" class="t t-s" text-anchor="start">0 llamadas</text>
+<rect x="764.0" y="225.0" width="10.0" height="280.0" rx="3" class="c-red"/>
+<text x="780.0" y="360.0" class="t t-s t-b" text-anchor="start">con disputa:</text>
+<text x="780.0" y="376.0" class="t t-s" text-anchor="start">2 llamadas</text>
+</svg></div><figcaption><b>Un futex con disputa.</b> Cuatro participantes: el hilo A, la palabra del cerrojo, el núcleo y el hilo B. ① A toma el cerrojo con una instrucción atómica, sin llamada al sistema. ② B intenta tomarlo y falla. ③ B llama a <code>futex_esperar</code>. ④ El núcleo comprueba que el valor sigue en 1 y duerme a B. ⑤ A pone 0. ⑥ A llama a <code>futex_despertar</code>. ⑦ El núcleo despierta a B. ⑧ B reintenta y lo toma. A la derecha: sin disputa, cero llamadas al sistema; con disputa, dos.</figcaption></figure><div class="prose"><p>Es una de las ideas más reutilizadas del sistema operativo: <code>pthread_mutex_t</code> (de la interfaz POSIX (<i>Portable Operating System Interface</i>), la estándar de Unix), los <code>Mutex</code> de C++, Rust y Go y, en el fondo, el <code>threading.Lock</code> de Python en Linux (a través de los semáforos POSIX de la biblioteca C) se construyen sobre el futex o algo equivalente (en Windows, <code>WaitOnAddress</code> y <code>WakeByAddressSingle</code>; en macOS, <code>os_unfair_lock</code> y las llamadas <code>ulock</code>).</p><h3>El sistema de juguete gana sus cerrojos</h3><p>El sistema de juguete recibe sus <b>cerrojos</b> en dos capas. La de espera activa es el ciclo <code>amoswap.w</code> de arriba, y el núcleo la usa para proteger su cola de listos y su tabla de procesos. Para los programas de usuario, el núcleo agrega dos llamadas al sistema con la forma del futex: <b><code>futex_esperar</code></b>, la número 11 (<code>a0</code> = dirección de la palabra, <code>a1</code> = valor esperado: si la palabra todavía lo tiene, el proceso se bloquea en la cola de esa dirección) y <b><code>futex_despertar</code></b>, la número 12 (<code>a0</code> = dirección, <code>a1</code> = cuántos despertar). Con ellas, la biblioteca del juguete escribe su mutex en pocas líneas: <code>amoswap.w</code> primero, y solo si falla, <code>ecall</code> con <code>a7</code> = 11.</p></div><figure class="fig fig-esquema" id="06-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:700px" role="img" aria-label="Capas de un cerrojo, de arriba abajo: el programa de aplicación usa un cerrojo del lenguaje como threading.Lock de Python o synchronized de Java; la biblioteca, como pthread_mutex de C, lo construye con el futex; el núcleo ofrece futex_esperar y futex_despertar para dormir y despertar hilos; el cerrojo de espera activa gira sobre una instrucción atómica; y en la base, el hardware ofrece amoswap, test-and-set o compare-and-swap." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s066-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s066-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s066-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s066-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="s066-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s066-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="22.0" class="t t-xs t-b t-m" text-anchor="start">DE LA INSTRUCCIÓN ATÓMICA AL CERROJO DE TU LENGUAJE</text>
+<rect x="20.0" y="50.0" width="600.0" height="46.0" rx="6" class="c-apl"/>
+<text x="34.0" y="70.0" class="t t-b" text-anchor="start">Tu programa</text>
+<text x="34.0" y="87.0" class="t t-xs t-m" text-anchor="start">threading.Lock, synchronized, std::mutex</text>
+<text x="636.0" y="78.0" class="t t-s" text-anchor="start">espacio de usuario</text>
+<line x1="320.0" y1="97.0" x2="320.0" y2="105.0" class="ln" marker-end="url(#s066-m)"/>
+<rect x="20.0" y="106.0" width="600.0" height="46.0" rx="6" class="c-tra"/>
+<text x="34.0" y="126.0" class="t t-b" text-anchor="start">Biblioteca del lenguaje</text>
+<text x="34.0" y="143.0" class="t t-xs t-m" text-anchor="start">pthread_mutex_lock, Mutex de Rust y Go</text>
+<text x="636.0" y="134.0" class="t t-s" text-anchor="start">espacio de usuario</text>
+<line x1="320.0" y1="153.0" x2="320.0" y2="161.0" class="ln" marker-end="url(#s066-m)"/>
+<rect x="20.0" y="162.0" width="600.0" height="46.0" rx="6" class="c-red"/>
+<text x="34.0" y="182.0" class="t t-b" text-anchor="start">Núcleo: futex</text>
+<text x="34.0" y="199.0" class="t t-xs t-m" text-anchor="start">futex_esperar y futex_despertar duermen y despiertan hilos</text>
+<text x="636.0" y="190.0" class="t t-s" text-anchor="start">modo núcleo, solo si hay disputa</text>
+<line x1="320.0" y1="209.0" x2="320.0" y2="217.0" class="ln" marker-end="url(#s066-m)"/>
+<rect x="20.0" y="218.0" width="600.0" height="46.0" rx="6" class="c-enl"/>
+<text x="34.0" y="238.0" class="t t-b" text-anchor="start">Cerrojo de espera activa</text>
+<text x="34.0" y="255.0" class="t t-xs t-m" text-anchor="start">gira sobre la instrucción atómica</text>
+<text x="636.0" y="246.0" class="t t-s" text-anchor="start">espacio de usuario o núcleo</text>
+<line x1="320.0" y1="265.0" x2="320.0" y2="273.0" class="ln" marker-end="url(#s066-m)"/>
+<rect x="20.0" y="274.0" width="600.0" height="46.0" rx="6" class="c-fis"/>
+<text x="34.0" y="294.0" class="t t-b" text-anchor="start">Hardware</text>
+<text x="34.0" y="311.0" class="t t-xs t-m" text-anchor="start">amoswap.w, test-and-set, compare-and-swap</text>
+<text x="636.0" y="302.0" class="t t-s" text-anchor="start">una instrucción de la CPU</text>
+<text x="20.0" y="346.0" class="t t-s t-m" text-anchor="start">Cada capa usa la de abajo; solo la del medio entra al núcleo, y solo cuando dos hilos se disputan el cerrojo.</text>
+</svg></div><figcaption><b>Las capas de un cerrojo.</b> De arriba abajo: tu programa, la biblioteca del lenguaje, el núcleo con el futex, el cerrojo de espera activa y el hardware con la instrucción atómica. Cada capa usa la de abajo; solo la del núcleo se despierta cuando dos hilos se disputan el cerrojo.</figcaption></figure></section>
+<section><h2>Cuánto cuesta un cerrojo y cuándo usar operaciones atómicas (los modelos de memoria a fondo están en Computación paralela y GPU)</h2><div class="prose"><p>Un cerrojo sin disputa es barato, del orden de decenas de nanosegundos: una o dos operaciones atómicas. Con disputa, el costo se dispara por tres motivos:</p><ul><li><b>La línea de caché viaja.</b> Cada núcleo que toma el cerrojo necesita la línea en exclusiva, y esa línea pasa de caché en caché cada vez, a cientos de ciclos por salto.</li><li><b>Dormir y despertar son llamadas al sistema.</b> Un <code>futex_esperar</code> más el cambio de contexto cuesta microsegundos, miles de veces más que la propia atómica.</li><li><b>Se serializa.</b> Mientras uno está dentro, los demás esperan: con un 10 % del trabajo dentro de la sección crítica, ni con mil núcleos se acelera más de diez veces (es la ley de Amdahl).</li></ul><p>Cuando lo protegido es <b>un solo dato simple</b>, como el contador del capítulo, el cerrojo es excesivo: la operación atómica <code>fetch_add</code> hace el <code>contador++</code> entero en una sola instrucción indivisible (<code>lock xadd</code> en x86, <code>amoadd.w</code> en RISC-V), sin dormir nunca. Si hay mucha disputa, es mejor que cada hilo cuente en un contador <b>propio</b> y se sumen al final; si hay que proteger varios datos que cambian juntos, hace falta un cerrojo. Los cerrojos también traen sus propios problemas: olvidar liberarlos, tomarlos en un orden distinto (la causa de los <b>interbloqueos</b> o <i>deadlocks</i>, dos hilos que se esperan para siempre: <a href="08-interbloqueos.html">capítulo 8</a>) y mantenerlos mientras se hace E/S (entrada y salida) lenta.</p></div><div class="caso"><b>Un caso real</b><p>Cuando Linux aprendió a usar varios procesadores, en la versión 2.0 (1996), el núcleo estaba escrito para uno solo. La solución rápida fue un único cerrojo gigante, el <i>Big Kernel Lock</i>: solo un procesador podía estar dentro del núcleo a la vez. Funcionó, pero era el caso extremo de un cerrojo mal ubicado: uno enorme, en el que todos hacían cola. Fue necesario reemplazarlo poco a poco por cerrojos pequeños, cada uno para su estructura, y la última pieza se retiró en la versión 2.6.39, en 2011: quince años de trabajo para quitar un solo cerrojo.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Una <b>condición de carrera</b> ocurre cuando varios hilos tocan un dato compartido y el resultado depende de cómo se intercalan: <code>contador++</code> son tres instrucciones y el planificador puede cortarlas, así que 2.000 incrementos pueden terminar en 2. El <b>problema de la sección crítica</b> pide <b>exclusión mutua</b>, <b>progreso</b> y <b>espera acotada</b>. Los algoritmos solo con software, como <b>Peterson</b>, funcionan en teoría y fallan en procesadores con reordenamiento de memoria. La solución real es una <b>instrucción atómica</b> del hardware (<code>amoswap.w</code>, <i>test-and-set</i> o <i>compare-and-swap</i>), sobre la que se construyen los <b>spinlocks</b>, que giran, y los mutex, que duermen, mediante el <b>futex</b>, que solo entra al núcleo cuando hay disputa. La exclusión mutua necesita una instrucción atómica del hardware; todo cerrojo se construye sobre ella.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué <code>contador++</code> puede perder incrementos aunque sea una sola línea de código?</summary><p>Porque se traduce en tres instrucciones (leer, sumar, escribir) y el planificador puede cortar al hilo entre ellas: si el otro hilo escribe en medio, el primero escribirá encima un valor calculado con un dato viejo.</p></details><details><summary>Dos hilos hacen 1.000 incrementos cada uno sin cerrojo. ¿Cuál es el resultado correcto y cuál es el mínimo posible?</summary><p>El correcto es 2.000. El mínimo teórico es 2: un hilo lee 0 al principio, el otro hace 999 incrementos, el primero escribe 1, el segundo lee ese 1, el primero termina sus otros 999 y el segundo escribe 2.</p></details><details><summary>¿Qué tres requisitos debe cumplir una solución al problema de la sección crítica?</summary><p>Exclusión mutua (a lo sumo un hilo dentro), progreso (si nadie está dentro y alguien quiere entrar, la decisión no se pospone para siempre) y espera acotada (un límite de cuántas veces otros pueden entrar antes que uno que espera).</p></details><details><summary>¿Por qué falla Peterson en un procesador moderno aunque sea correcto en teoría?</summary><p>Porque supone que las escrituras a <code>flag</code> y a <code>turn</code> son visibles para el otro hilo en el orden en que se hacen; con búferes de escritura y reordenamientos, un hilo puede leer la bandera del otro antes de que la escritura de este llegue, ver <code>false</code> y entrar a la vez.</p></details><details><summary>¿Qué ventaja tiene el futex sobre un mutex que siempre llama al núcleo?</summary><p>Sin disputa, tomar y soltar el cerrojo es solo una instrucción atómica en espacio de usuario, sin llamada al sistema. El núcleo interviene únicamente cuando hay que dormir o despertar a alguien.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es una barrera de memoria (<i>memory fence</i>) y qué diferencia hay entre una de adquisición y una de liberación?<small>Pista: busca «acquire release semantics memory ordering C++ std::memory_order».</small></li><li>¿Qué es el problema ABA (así llamado por los valores A, B, A que ve la memoria) en una operación compare-and-swap?<small>Pista: busca «ABA problem compare-and-swap lock-free stack».</small></li><li>¿Cómo funcionan los cerrojos <i>ticket</i> y los de cola MCS (por sus autores, Mellor-Crummey y Scott), y qué problema de los spinlocks resuelven?<small>Pista: busca «ticket lock MCS lock fairness cache line».</small></li><li>¿Qué es la memoria transaccional por hardware, como TSX (<i>Transactional Synchronization Extensions</i>) de Intel, y por qué se desactivó en varios procesadores?<small>Pista: busca «Intel TSX transactional memory lock elision».</small></li><li>¿Qué hace <code>PTHREAD_MUTEX_ADAPTIVE_NP</code>? ¿Cómo decide glibc cuántas vueltas girar antes de dormir?<small>Pista: busca «glibc adaptive mutex spin count».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Locks» <small>de la carrera al spinlock y al futex, con el mismo enfoque de este capítulo, en inglés</small></a><a class="vid" href="https://www.akkadia.org/drepper/futex.pdf" target="_blank" rel="noopener">Ulrich Drepper, «Futexes Are Tricky» <small>el artículo clásico del futex, con sus errores típicos, en inglés</small></a><a class="vid" href="https://man7.org/linux/man-pages/man2/futex.2.html" target="_blank" rel="noopener">futex(2), página del manual de Linux <small>la llamada al sistema, sus operaciones y su contrato, en inglés</small></a><a class="vid" href="https://riscv.org/specifications/ratified/" target="_blank" rel="noopener">Especificaciones ratificadas de RISC-V <small>el volumen I, extensión «A», define <code>lr</code>/<code>sc</code> y las operaciones atómicas AMO, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="06-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const SIN=['lw   t0, (contador)','addi t0, t0, 1','sw   t0, (contador)'];
+const CON=['amoswap.w t1, t0, (lock)  # t0 = 1','bnez t1, repetir','lw   t0, (contador)','addi t0, t0, 1','sw   t0, (contador)','amoswap.w x0, x0, (lock)'];
+let E;
+function nf(x){return String(x).replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+function rng(s){let a=s>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function cfg(){return {pol:$('#c06l1-pol').value,k:Math.max(1,Math.round(+$('#c06l1-k').value||1)),sem:Math.max(1,Math.round(+$('#c06l1-sem').value||1)),n:+$('#c06l1-n').value,lock:$('#c06l1-lock').checked};}
+function nuevo(c){
+  const guion=[];
+  if(c.pol==='peor'){const n=c.n;
+    // A lee; B hace n-1 vueltas; A suma y escribe; B lee; A hace n-1 vueltas; B suma y escribe
+    guion.push([0,1],[1,3*(n-1)],[0,2],[1,1],[0,3*(n-1)],[1,2]);}
+  return {c,mem:0,lock:0,pc:[0,0],reg:[0,0],r1:[0,0],it:[0,0],t:0,giros:0,cur:0,turno:0,guion,gi:0,gr:0,R:rng(c.sem)};
+}
+function hecho(E,h){return E.it[h]>=E.c.n;}
+function paso(h){
+  E.t++;E.cur=h;const pc=E.pc[h];
+  if(!E.c.lock){
+    if(pc===0)E.reg[h]=E.mem;else if(pc===1)E.reg[h]++;else{E.mem=E.reg[h];E.pc[h]=0;E.it[h]++;return;}
+    E.pc[h]=pc+1;return;
+  }
+  if(pc===0){E.r1[h]=E.lock;E.lock=1;E.pc[h]=1;}
+  else if(pc===1){if(E.r1[h]!==0){E.giros++;E.pc[h]=0;}else E.pc[h]=2;}
+  else if(pc===2){E.reg[h]=E.mem;E.pc[h]=3;}
+  else if(pc===3){E.reg[h]++;E.pc[h]=4;}
+  else if(pc===4){E.mem=E.reg[h];E.pc[h]=5;}
+  else{E.lock=0;E.pc[h]=0;E.it[h]++;}
+}
+function elegir(){
+  const c=E.c,d0=hecho(E,0),d1=hecho(E,1);
+  if(d0)return 1;if(d1)return 0;
+  if(c.pol==='sec')return 0;
+  if(c.pol==='azar')return E.R()<0.5?0:1;
+  if(c.pol==='peor'){
+    while(E.gi<E.guion.length&&E.gr>=E.guion[E.gi][1]){E.gi++;E.gr=0;}
+    if(E.gi<E.guion.length){E.gr++;return E.guion[E.gi][0];}
+    return E.t%2;
+  }
+  // alternar cada k
+  const h=Math.floor(E.turno/c.k)%2;E.turno++;return h;
+}
+function uno(h){if(hecho(E,h))return false;paso(h);return true;}
+function todo(){let g=0;while(!(hecho(E,0)&&hecho(E,1))&&g<5e6){uno(elegir());g++;}}
+function pinta(){
+  const c=E.c,cod=c.lock?CON:SIN;
+  const hp=(h,n)=>{const pc=E.pc[h],ln=cod.map((s,k)=>'<div'+(k===pc&&!hecho(E,h)?' class="pc"':'')+'>'+s+'</div>').join('');
+    $('#c06l1-h'+n).className='so6a-h'+(E.cur===h&&E.t>0?' on':'');
+    $('#c06l1-h'+n).innerHTML='<h4>Hilo '+n.toUpperCase()+'</h4><div class="so6a-cod">'+ln+'</div><div class="so6a-kv"><span>t0</span><b>'+E.reg[h]+'</b></div><div class="so6a-kv"><span>incrementos hechos</span><b>'+nf(E.it[h])+' de '+nf(c.n)+'</b></div>';};
+  hp(0,'a');hp(1,'b');
+  $('#c06l1-cont').textContent=nf(E.mem);
+  $('#c06l1-lk').textContent=c.lock?'cerrojo = '+E.lock:'sin cerrojo';
+  $('#c06l1-bar').style.width=((E.it[0]+E.it[1])/(2*c.n)*100)+'%';
+  const fin=hecho(E,0)&&hecho(E,1),esp=2*c.n;
+  let m='Instrucciones ejecutadas: '+nf(E.t)+'. ';
+  if(!fin)m+='Contador ahora: '+nf(E.mem)+' (se espera '+nf(esp)+' al final). ';
+  else if(E.mem===esp)m+='Terminó con <b>'+nf(E.mem)+'</b>: es el resultado correcto.'+(c.lock?' El cerrojo obligó a los hilos a turnarse'+(E.giros?' ('+nf(E.giros)+' pasos girando en vano)':'')+'. ':' Esta intercalación no pisó ninguna escritura; prueba otra. ');
+  else m+='Terminó con <b>'+nf(E.mem)+'</b> en vez de '+nf(esp)+': se perdieron '+nf(esp-E.mem)+' incrementos, porque un hilo escribió un valor leído antes de que el otro escribiera. ';
+  if(c.pol==='peor'&&!c.lock&&fin&&E.mem===2)m+='Es el mínimo posible: dos, de 2.000 incrementos. ';
+  $('#c06l1-out').innerHTML='<span>'+m+'</span>';
+}
+function reinicia(){E=nuevo(cfg());$('#c06l1-n-o').textContent=nf(E.c.n);$('#c06l1-lista').innerHTML='';pinta();}
+$('#c06l1-pa').addEventListener('click',()=>{uno(0);pinta();});
+$('#c06l1-pb').addEventListener('click',()=>{uno(1);pinta();});
+$('#c06l1-ps').addEventListener('click',()=>{if(!(hecho(E,0)&&hecho(E,1)))uno(elegir());pinta();});
+$('#c06l1-all').addEventListener('click',()=>{todo();pinta();});
+$('#c06l1-rs').addEventListener('click',reinicia);
+$('#c06l1-rep').addEventListener('click',()=>{
+  const c=cfg(),res=[];
+  for(let s=1;s<=20;s++){E=nuevo(Object.assign({},c,{pol:'azar',sem:s}));todo();res.push(E.mem);}
+  const esp=2*c.n;
+  $('#c06l1-lista').innerHTML=res.map(v=>'<span class="'+(v===esp?'bien':'mal')+'">'+nf(v)+'</span>').join('');
+  const mn=Math.min(...res),mx=Math.max(...res);
+  reinicia();
+  $('#c06l1-lista').innerHTML=res.map(v=>'<span class="'+(v===esp?'bien':'mal')+'">'+nf(v)+'</span>').join('');
+  $('#c06l1-out').innerHTML='<span>20 corridas al azar con semillas del 1 al 20: el resultado va de '+nf(mn)+' a '+nf(mx)+' y lo correcto es '+nf(esp)+'. '+(mn===mx&&mx===esp?'Con el cerrojo, todas salen bien.':'Cambia de una corrida a otra: eso es una condición de carrera.')+'</span>';
+});
+['#c06l1-pol','#c06l1-k','#c06l1-sem','#c06l1-n'].forEach(s=>$(s).addEventListener('input',reinicia));
+$('#c06l1-lock').addEventListener('change',reinicia);
+reinicia();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="06-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const COD=['flag[i] = true','turn = j','while (flag[j] &amp;&amp; turn == j) ;','/* SECCIÓN CRÍTICA */','flag[i] = false','fin'];
+const LINEA=[0,1,2,2,3,4];  // pc -> línea a resaltar
+let M,buf,pc,tmp,reg,re,paso_n;
+function reset(){M={f0:0,f1:0,turn:0};buf=[[],[]];pc=[0,0];tmp=[0,0];reg=[];re=$('#c06l2-re').checked;paso_n=0;pinta('Estado inicial: las dos banderas bajas. Cada hilo va a ejecutar una vuelta.');}
+function lee(h,k){for(let i=buf[h].length-1;i>=0;i--)if(buf[h][i][0]===k)return buf[h][i][1];return M[k];}
+function escribe(h,k,v){if(re)buf[h].push([k,v]);else M[k]=v;}
+function vaciaUno(h){if(!buf[h].length)return false;const [k,v]=buf[h].shift();M[k]=v;log('hilo '+h+': su escritura '+nom(k)+' = '+v+' llega a la memoria compartida');return true;}
+function nom(k){return k==='turn'?'turn':'flag['+k[1]+']';}
+function log(s){reg.unshift(s);}
+// pc: 0 flag[i]=true; 1 turn=j; 2 lee flag[j]; 3 lee turn; 4 sección crítica; 5 flag[i]=false; 6 fin
+function paso(h){
+  const i=h,j=1-h;
+  if(pc[h]===0){escribe(h,'f'+i,1);log('hilo '+h+': flag['+i+'] = true'+(re?' (queda en su búfer)':''));pc[h]=1;}
+  else if(pc[h]===1){escribe(h,'turn',j);log('hilo '+h+': turn = '+j+(re?' (queda en su búfer)':''));pc[h]=2;}
+  else if(pc[h]===2){const v=lee(h,'f'+j);log('hilo '+h+': lee flag['+j+'] = '+v+(v?'':' → entra'));pc[h]=v?3:4;}
+  else if(pc[h]===3){const v=lee(h,'turn');log('hilo '+h+': lee turn = '+v+(v===j?' → sigue esperando':' → entra'));pc[h]=v===j?2:4;}
+  else if(pc[h]===4){log('hilo '+h+': sale de la sección crítica');pc[h]=5;}
+  else if(pc[h]===5){escribe(h,'f'+i,0);log('hilo '+h+': flag['+i+'] = false');pc[h]=6;}
+  else return false;
+  return true;
+}
+function pinta(extra){
+  [0,1].forEach(h=>{
+    const el=$('#c06l2-h'+h);
+    el.className='so6b-h'+(pc[h]===4?' crit':'');
+    const cod=COD.map((s,k)=>'<div class="'+(k===LINEA[pc[h]]&&pc[h]<6?'pc ':'')+(k===3?'sc':'')+'">'+s.replace(/\[i\]/g,'['+h+']').replace(/\bj\b/g,String(1-h)).replace(/flag\[j\]/g,'flag['+(1-h)+']')+'</div>').join('');
+    el.innerHTML='<h4>Hilo '+h+(pc[h]===4?' · dentro':pc[h]===6?' · terminó':'')+'</h4><div class="so6b-cod">'+cod+'</div><div class="so6b-buf">'+(re?'búfer de escrituras: '+(buf[h].length?buf[h].map(x=>'<b>'+nom(x[0])+'='+x[1]+'</b>').join(' '):'vacío'):'')+'</div>';
+  });
+  $('#c06l2-f0').textContent=M.f0?'true':'false';$('#c06l2-f1').textContent=M.f1?'true':'false';$('#c06l2-tn').textContent=M.turn;
+  const dos=pc[0]===4&&pc[1]===4;
+  $('#c06l2-al').hidden=!dos;
+  $('#c06l2-reg').innerHTML=reg.slice(0,40).map(x=>'<div>'+x+'</div>').join('');
+  let m=extra||'';
+  if(dos)m='<b>Violación:</b> los dos hilos están en la sección crítica. Cada uno leyó la bandera del otro cuando la escritura de este seguía en su búfer, y ninguno vio que el otro quería entrar.';
+  else if(pc[0]===6&&pc[1]===6)m='Los dos hilos terminaron y entraron uno a la vez'+(re?' (esta vez el reordenamiento no los alcanzó)':'')+'. Reinicia para probar otro orden.';
+  else if(!m)m='Elige quién avanza. '+(re?'Vacía un búfer para que sus escrituras lleguen a la memoria.':'');
+  $('#c06l2-out').innerHTML='<span>'+m+'</span>';
+}
+$('#c06l2-p0').addEventListener('click',()=>{paso(0);pinta();});
+$('#c06l2-p1').addEventListener('click',()=>{paso(1);pinta();});
+$('#c06l2-v0').addEventListener('click',()=>{vaciaUno(0);pinta();});
+$('#c06l2-v1').addEventListener('click',()=>{vaciaUno(1);pinta();});
+let sem=7;function rnd(){sem=(sem*1103515245+12345)&0x7fffffff;return sem/0x7fffffff;}
+$('#c06l2-az').addEventListener('click',()=>{
+  const op=[];[0,1].forEach(h=>{if(pc[h]<6)op.push(()=>paso(h));if(re&&buf[h].length)op.push(()=>vaciaUno(h));});
+  if(op.length)op[Math.floor(rnd()*op.length)]();pinta();
+});
+$('#c06l2-gu').addEventListener('click',()=>{
+  $('#c06l2-re').checked=true;reset();
+  [0,0,0,1,1,1].forEach(h=>paso(h));
+  pinta();
+});
+$('#c06l2-re').addEventListener('change',reset);
+$('#c06l2-rs').addEventListener('click',reset);
+reset();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qué hace un sistema operativo · Sistemas operativos · Sistemas operativos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="que-hace-un-sistema-operativo">
+<header class="topbar"><a class="brand" href="index.html">Sistemas <b>operativos</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 01 DE 14</span><h1>Qué hace un sistema operativo</h1><p class="lede">Cada programa que corre en tu equipo cree que tiene el procesador, la memoria y el disco para él solo. No es verdad: son decenas de programas compartiendo una sola máquina. Quien sostiene la ilusión es el sistema operativo. Este capítulo dice qué hace, de dónde viene, cómo se organiza por dentro, cómo nace cuando enciendes el equipo y presenta el sistema de juguete que crecerá en la página durante todo el curso.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Tres papeles: máquina abstracta, administrador de recursos y frontera de protección</h2><div class="prose"><p>Abre el administrador de tareas de tu equipo: hay un navegador con veinte pestañas, un editor, un reproductor de música, el antivirus y cientos de procesos más. Todos escriben en el disco, usan la memoria y piden tiempo de procesador, y ninguno se entera de los otros. Eso no lo hace el hardware ni lo hace cada programa por su cuenta. Lo hace un programa especial que corre desde que enciendes el equipo hasta que lo apagas.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en el administrador de un edificio de apartamentos. Cada inquilino vive como si el edificio fuera suyo: abre la llave y sale agua, enciende el interruptor y hay luz, y nunca se preocupa por la tubería que comparte con los demás. Pero detrás hay alguien que reparte: decide cuándo se llena el tanque, a quién se le corta el agua si se acaba y quién entra al cuarto de máquinas. Y hay una portería: ningún inquilino puede abrir la puerta del vecino. El sistema operativo es ese administrador, y tu equipo es el edificio.</p></div><div class="prose"><p>Un <b>sistema operativo</b> (<i>operating system</i>, SO) es el software que administra el hardware de un computador y ofrece a los programas una interfaz común para usarlo. Su parte central es el <b>núcleo</b> (<i>kernel</i>), el código que corre con todos los privilegios del procesador. Alrededor del núcleo viajan otras piezas que solemos llamar «el sistema operativo» sin serlo del todo: la biblioteca estándar, el intérprete de comandos (<i>shell</i>), las utilidades como <code>ls</code> y el entorno gráfico. En este curso, «sistema operativo» y «núcleo» casi siempre significan lo mismo; cuando haga falta distinguirlos, lo digo.</p><p>El administrador del edificio hace tres cosas distintas, y conviene separarlas porque cada una explica capítulos enteros.</p><p><b>Máquina abstracta</b> (<i>abstract machine</i>, o ilusionista). El hardware real es incómodo: un disco es una lista de sectores numerados, la memoria (<i>RAM</i>, <i>Random Access Memory</i>, memoria de acceso aleatorio) es una sola tira de bytes que todos comparten, el procesador es uno por núcleo. El sistema operativo esconde esa realidad detrás de <b>abstracciones</b> (<i>abstractions</i>) más cómodas: el <i>proceso</i> para el procesador, el <i>espacio de direcciones</i> para la memoria, el <i>archivo</i> para el disco, el <i>socket</i> para la red. Un programa escribe en <code>informe.txt</code> sin saber en qué sector físico queda.</p><p><b>Administrador de recursos</b> (<i>resource manager</i>, o árbitro). Los recursos son finitos y hay más demandantes que recursos. Alguien tiene que decidir quién usa el procesador ahora, cuánta memoria recibe cada programa y en qué orden se atienden las lecturas del disco. Esas decisiones son <b>políticas</b> (<i>policies</i>) y los mecanismos que las ejecutan, como cambiar de un proceso a otro, son <b>mecanismos</b> (<i>mechanisms</i>). Separarlos es un principio de diseño de todo el curso: el mecanismo es fijo y la política se puede cambiar. Los capítulos 5, 10 y 12 son, en el fondo, tres catálogos de políticas.</p><p><b>Frontera de protección</b> (<i>protection boundary</i>, o guardia). Si los programas pudieran tocar cualquier cosa, un error en uno tumbaría a todos, y un programa malicioso podría leer las contraseñas de los demás. El procesador ofrece al menos dos <b>modos</b> (<i>modes</i>): el <b>modo usuario</b> (<i>user mode</i>), en el que corren las aplicaciones y está prohibido tocar el hardware, y el <b>modo núcleo</b> (<i>kernel mode</i>, o supervisor), en el que corre el sistema operativo y todo está permitido. El hardware del cambio de modo se explicó en el <a href="https://aaramirez.github.io/arquitectura-del-computador/13-interrupciones-y-privilegios.html" target="_blank" rel="noopener">capítulo 13 de Arquitectura del computador</a>; aquí lo usamos.</p></div><figure class="fig fig-capas" id="01-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="El sistema operativo entre los programas y el hardware. De arriba abajo: aplicaciones (navegador, editor, tu código), bibliotecas y utilidades (la biblioteca estándar, el intérprete de comandos), el núcleo con sus cinco servicios (procesos e hilos, memoria, archivos, dispositivos y red) y el hardware (procesador, memoria, disco, red). Entre las bibliotecas y el núcleo hay una frontera: arriba, modo usuario; abajo, modo núcleo. A la derecha, los tres papeles del núcleo: máquina abstracta, administrador de recursos y frontera de protección." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s01d1-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s01d1-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s01d1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="s01d1-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL SISTEMA OPERATIVO ENTRE TUS PROGRAMAS Y EL HARDWARE</text>
+<rect x="20" y="44" width="470" height="52" rx="6" class="c-apl"/>
+<text x="255" y="68" class="t t-s t-b" text-anchor="middle">Aplicaciones</text>
+<text x="255" y="83" class="t t-xs t-m" text-anchor="middle">navegador, editor, tu programa</text>
+<rect x="20" y="106" width="470" height="52" rx="6" class="c-tra"/>
+<text x="255" y="130" class="t t-s t-b" text-anchor="middle">Bibliotecas y utilidades</text>
+<text x="255" y="145" class="t t-xs t-m" text-anchor="middle">biblioteca estándar, intérprete de comandos, ls</text>
+<path d="M20 178 H490" class="ln ln-d s-red" style="fill:none"/>
+<text x="24" y="172" class="t t-xs t-b k-enl" text-anchor="start">MODO USUARIO</text>
+<text x="24" y="194" class="t t-xs t-b k-red" text-anchor="start">MODO NÚCLEO</text>
+<rect x="20" y="204" width="470" height="128" rx="6" class="c-red"/>
+<text x="255" y="224" class="t t-s t-b k-red" text-anchor="middle">NÚCLEO (kernel)</text>
+<rect x="32" y="240" width="84" height="38" rx="6" class="caja"/>
+<text x="74" y="263" class="t t-xs" text-anchor="middle">procesos e hilos</text>
+<rect x="122" y="240" width="84" height="38" rx="6" class="caja"/>
+<text x="164" y="263" class="t t-xs" text-anchor="middle">memoria</text>
+<rect x="212" y="240" width="84" height="38" rx="6" class="caja"/>
+<text x="254" y="263" class="t t-xs" text-anchor="middle">archivos</text>
+<rect x="302" y="240" width="92" height="38" rx="6" class="caja"/>
+<text x="348" y="263" class="t t-xs" text-anchor="middle">dispositivos</text>
+<rect x="400" y="240" width="84" height="38" rx="6" class="caja"/>
+<text x="442" y="263" class="t t-xs" text-anchor="middle">red</text>
+<rect x="32" y="288" width="446" height="34" rx="6" class="caja"/>
+<text x="255" y="309" class="t t-s t-b" text-anchor="middle">llamadas al sistema: la puerta voluntaria</text>
+<rect x="20" y="350" width="470" height="52" rx="6" class="c-fis"/>
+<text x="255" y="374" class="t t-s t-b" text-anchor="middle">Hardware</text>
+<text x="255" y="389" class="t t-xs t-m" text-anchor="middle">procesador, memoria, disco, tarjeta de red</text>
+<line x1="255" y1="96" x2="255" y2="106" class="ln s-red" marker-end="url(#s01d1-red)" style="stroke-width:1.4"/>
+<line x1="255" y1="158" x2="255" y2="168" class="ln s-red" marker-end="url(#s01d1-red)" style="stroke-width:1.4"/>
+<line x1="255" y1="332" x2="255" y2="342" class="ln s-red" marker-end="url(#s01d1-red)" style="stroke-width:1.4"/>
+<rect x="540" y="56" width="340" height="92" rx="8" class="c-tra"/>
+<text x="554" y="78" class="t t-b k-tra" text-anchor="start">① Máquina abstracta</text>
+<text x="554" y="98" class="t t-s" text-anchor="start">El ilusionista: convierte la CPU, la RAM y el</text>
+<text x="554" y="113" class="t t-s" text-anchor="start">disco en procesos, memoria virtual y archivos.</text>
+<path d="M540 102 H500 V268" class="ln s-tra" marker-end="url(#s01d1-tra)" style="fill:none;stroke-width:1.6"/>
+<rect x="540" y="168" width="340" height="92" rx="8" class="c-enl"/>
+<text x="554" y="190" class="t t-b k-enl" text-anchor="start">② Administrador de recursos</text>
+<text x="554" y="210" class="t t-s" text-anchor="start">El árbitro: decide quién usa el procesador, cuánta</text>
+<text x="554" y="225" class="t t-s" text-anchor="start">memoria recibe cada uno y en qué orden se lee el</text>
+<text x="554" y="240" class="t t-s" text-anchor="start">disco.</text>
+<path d="M540 214 H500 V268" class="ln s-enl" marker-end="url(#s01d1-enl)" style="fill:none;stroke-width:1.6"/>
+<rect x="540" y="280" width="340" height="92" rx="8" class="c-apl"/>
+<text x="554" y="302" class="t t-b k-apl" text-anchor="start">③ Frontera de protección</text>
+<text x="554" y="322" class="t t-s" text-anchor="start">El guardia: un programa no puede tocar la memoria</text>
+<text x="554" y="337" class="t t-s" text-anchor="start">de otro ni el hardware directamente.</text>
+<path d="M540 326 H500 V268" class="ln s-apl" marker-end="url(#s01d1-apl)" style="fill:none;stroke-width:1.6"/>
+</svg></div><figcaption><b>El sistema operativo entre tus programas y el hardware.</b> De arriba abajo: las aplicaciones, las bibliotecas y utilidades, el núcleo con sus cinco servicios (procesos e hilos, memoria, archivos, dispositivos y red) y el hardware. Una línea punteada separa el modo usuario del modo núcleo; la puerta voluntaria entre ellos es la llamada al sistema (hay otras dos, las excepciones y las interrupciones, que veremos en el <a href="02-llamadas-al-sistema.html">capítulo 2</a>). A la derecha, los tres papeles: ① máquina abstracta, ② administrador de recursos y ③ frontera de protección.</figcaption></figure><div class="prose"><p>La tabla siguiente resume qué abstracción construye el sistema para cada recurso y en qué capítulo la desarmamos.</p><div class="tbl"><table><thead><tr><th>Recurso real</th><th>Abstracción</th><th>Capítulo</th></tr></thead><tbody><tr><td>Procesador</td><td>proceso e hilo</td><td>3 y 4</td></tr><tr><td>Tiempo de procesador</td><td>rebanada de tiempo</td><td>5</td></tr><tr><td>Memoria RAM</td><td>espacio de direcciones virtual</td><td>9 y 10</td></tr><tr><td>Disco</td><td>archivo y directorio</td><td>11</td></tr><tr><td>Teclado, disco, red</td><td>dispositivo con controlador</td><td>12</td></tr><tr><td>Todo lo anterior, aislado</td><td>contenedor</td><td>13</td></tr></tbody></table></div></div></section>
+<section><h2>Historia en cinco pasos: monitores de lotes, multiprogramación, tiempo compartido (CTSS y Multics), Unix y el computador personal</h2><div class="prose"><p>Cada idea de un sistema operativo nació para arreglar un problema del sistema anterior. Conocer la secuencia ahorra memorizar: casi cada mecanismo del curso aparece donde alguien se topó con la pared.</p><p><b>Primer paso: monitores de lotes</b> (<i>batch monitors</i>, años 50). Los primeros computadores no tenían sistema operativo: un operador cargaba tu programa, lo ejecutaba y retiraba los resultados. Entre un trabajo y otro, la máquina, carísima, esperaba al operador. La solución fue un pequeño programa residente, el <b>monitor</b>, que leía un lote de trabajos en tarjetas perforadas y los corría uno tras otro. Uno de los primeros fue GM-NAA I/O, de 1956, hecho por General Motors y North American Aviation para el IBM 704. Aun así, mientras un trabajo esperaba la lectora de tarjetas o la impresora, el procesador no hacía nada.</p><p><b>Segundo paso: multiprogramación</b> (<i>multiprogramming</i>, años 60). Si se mantienen varios trabajos en memoria a la vez, cuando uno espera la entrada o la salida, el procesador pasa a otro. El IBM OS/360, de 1964, para la familia System/360, hizo de esto el estándar de los computadores grandes. Aparecen dos necesidades nuevas: <b>proteger</b> la memoria de un trabajo de los demás y <b>decidir</b> a quién le toca el procesador.</p><p><b>Tercer paso: tiempo compartido</b> (<i>time-sharing</i>). Si el cambio es lo bastante rápido, cada usuario sentado en una terminal siente que la máquina es suya. <b>CTSS</b> (<i>Compatible Time-Sharing System</i>, sistema compatible de tiempo compartido), del MIT, se demostró en 1961. <b>Multics</b> (<i>Multiplexed Information and Computing Service</i>), un proyecto iniciado en 1964 por el MIT, General Electric y Bell Labs, quiso llevar la idea a una escala enorme y de ahí salieron la memoria virtual con segmentos, los anillos de protección y el sistema de archivos jerárquico en forma de árbol. Era tan ambicioso que Bell Labs se retiró del proyecto en 1969.</p><p><b>Cuarto paso: Unix.</b> Dos ingenieros de Bell Labs que habían trabajado en Multics, Ken Thompson y Dennis Ritchie, escribieron en 1969 un sistema mucho más pequeño para una minicomputadora PDP-7. En 1973 lo reescribieron casi todo en el lenguaje C, algo inusual entonces, y por eso Unix pudo <b>portarse</b> a otros procesadores. Dejó ideas que siguen en uso: los procesos creados con <code>fork</code>, el intérprete de comandos como programa común, las tuberías entre programas y la jerarquía de archivos. De Unix descienden BSD (<i>Berkeley Software Distribution</i>) y, por herencia de ideas, Linux y macOS. En 1988 el estándar <b>POSIX</b> (<i>Portable Operating System Interface</i>, interfaz portable de sistemas operativos) fijó su interfaz.</p><p><b>Quinto paso: el computador personal</b> (<i>personal computer</i>, PC). En los años 70 y 80 llegaron máquinas baratas para un solo usuario: CP/M (1974), MS-DOS (1981, con el IBM PC), el Macintosh (1984) y Windows (1985). Eran sencillos, sin protección entre programas. Con el tiempo recuperaron todo lo que los sistemas grandes ya tenían: Windows NT en 1993 y Linux, que Linus Torvalds anunció en 1991, trajeron memoria virtual, multitarea y protección a los equipos de escritorio. Hoy tu teléfono es, por dentro, un sistema de tiempo compartido con protección: la historia se cerró en círculo.</p></div><figure class="fig fig-esquema" id="01-diagrama-2"><div class="lienzo"><svg viewBox="0 0 940 350" style="min-width:800px" role="img" aria-label="Historia de los sistemas operativos en cinco pasos, de izquierda a derecha. 1950 a 1960: monitores de lotes, con GM-NAA I/O en 1956. Años 1960: multiprogramación, con OS/360 de IBM en 1964. 1961 a 1964: tiempo compartido, con CTSS en 1961 y Multics en 1964. 1969 a 1973: Unix, escrito en C desde 1973. 1974 a 1991: el computador personal, con CP/M, MS-DOS, Mac OS, Windows y Linux en 1991. Cada paso resolvió el problema del anterior." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s01d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CINCO PASOS: CADA UNO RESUELVE EL PROBLEMA DEL ANTERIOR</text>
+<rect x="20" y="44" width="168" height="40" rx="6" class="c-fis"/>
+<text x="104" y="68" class="t t-b" text-anchor="middle">1950–1960</text>
+<rect x="20" y="94" width="168" height="230" rx="6" class="caja"/>
+<text x="104" y="122" class="t t-b" text-anchor="middle">Monitores de lotes</text>
+<text x="104" y="158" class="t t-s" text-anchor="middle"></text>
+<text x="104" y="170" class="t t-s t-mono" text-anchor="middle">GM-NAA I/O (1956)</text>
+<text x="104" y="198" class="t t-s" text-anchor="middle">Un programa residente</text>
+<text x="104" y="213" class="t t-s" text-anchor="middle">carga los trabajos de</text>
+<text x="104" y="228" class="t t-s" text-anchor="middle">tarjetas, uno tras otro.</text>
+<text x="104" y="259" class="t t-s t-m" text-anchor="middle">Problema: la CPU espera a</text>
+<text x="104" y="274" class="t t-s t-m" text-anchor="middle">la lectora de tarjetas.</text>
+<line x1="189" y1="64" x2="207" y2="64" class="ln s-red" marker-end="url(#s01d2-red)" style="stroke-width:1.8"/>
+<rect x="208" y="44" width="168" height="40" rx="6" class="c-red"/>
+<text x="292" y="68" class="t t-b" text-anchor="middle">años 1960</text>
+<rect x="208" y="94" width="168" height="230" rx="6" class="caja"/>
+<text x="292" y="122" class="t t-b" text-anchor="middle">Multiprogramación</text>
+<text x="292" y="158" class="t t-s" text-anchor="middle"></text>
+<text x="292" y="170" class="t t-s t-mono" text-anchor="middle">OS/360 de IBM (1964)</text>
+<text x="292" y="198" class="t t-s" text-anchor="middle">Varios trabajos en</text>
+<text x="292" y="213" class="t t-s" text-anchor="middle">memoria: si uno espera la</text>
+<text x="292" y="228" class="t t-s" text-anchor="middle">E/S, corre otro.</text>
+<text x="292" y="259" class="t t-s t-m" text-anchor="middle">Problema: un trabajo</text>
+<text x="292" y="274" class="t t-s t-m" text-anchor="middle">puede pisar la memoria de</text>
+<text x="292" y="289" class="t t-s t-m" text-anchor="middle">otro.</text>
+<line x1="377" y1="64" x2="395" y2="64" class="ln s-red" marker-end="url(#s01d2-red)" style="stroke-width:1.8"/>
+<rect x="396" y="44" width="168" height="40" rx="6" class="c-tra"/>
+<text x="480" y="68" class="t t-b" text-anchor="middle">1961–1964</text>
+<rect x="396" y="94" width="168" height="230" rx="6" class="caja"/>
+<text x="480" y="122" class="t t-b" text-anchor="middle">Tiempo compartido</text>
+<text x="480" y="158" class="t t-s" text-anchor="middle"></text>
+<text x="480" y="170" class="t t-s t-mono" text-anchor="middle">CTSS (1961), Multics</text>
+<text x="480" y="184" class="t t-s t-mono" text-anchor="middle">(1964)</text>
+<text x="480" y="212" class="t t-s" text-anchor="middle">Muchos usuarios en</text>
+<text x="480" y="227" class="t t-s" text-anchor="middle">terminales; la CPU se</text>
+<text x="480" y="242" class="t t-s" text-anchor="middle">reparte en rebanadas de</text>
+<text x="480" y="257" class="t t-s" text-anchor="middle">tiempo.</text>
+<text x="480" y="288" class="t t-s t-m" text-anchor="middle">Problema: memoria y</text>
+<text x="480" y="303" class="t t-s t-m" text-anchor="middle">protección a gran escala.</text>
+<line x1="565" y1="64" x2="583" y2="64" class="ln s-red" marker-end="url(#s01d2-red)" style="stroke-width:1.8"/>
+<rect x="584" y="44" width="168" height="40" rx="6" class="c-enl"/>
+<text x="668" y="68" class="t t-b" text-anchor="middle">1969–1973</text>
+<rect x="584" y="94" width="168" height="230" rx="6" class="caja"/>
+<text x="668" y="122" class="t t-b" text-anchor="middle">Unix</text>
+<text x="668" y="158" class="t t-s" text-anchor="middle"></text>
+<text x="668" y="170" class="t t-s t-mono" text-anchor="middle">Unix (1969), en C desde</text>
+<text x="668" y="184" class="t t-s t-mono" text-anchor="middle">1973</text>
+<text x="668" y="212" class="t t-s" text-anchor="middle">Núcleo pequeño y</text>
+<text x="668" y="227" class="t t-s" text-anchor="middle">portable; archivos,</text>
+<text x="668" y="242" class="t t-s" text-anchor="middle">procesos y tuberías.</text>
+<text x="668" y="273" class="t t-s t-m" text-anchor="middle">Problema: sistemas atados</text>
+<text x="668" y="288" class="t t-s t-m" text-anchor="middle">a un solo hardware.</text>
+<line x1="753" y1="64" x2="771" y2="64" class="ln s-red" marker-end="url(#s01d2-red)" style="stroke-width:1.8"/>
+<rect x="772" y="44" width="168" height="40" rx="6" class="c-apl"/>
+<text x="856" y="68" class="t t-b" text-anchor="middle">1974–1991</text>
+<rect x="772" y="94" width="168" height="230" rx="6" class="caja"/>
+<text x="856" y="122" class="t t-b" text-anchor="middle">Computador</text>
+<text x="856" y="138" class="t t-b" text-anchor="middle">personal</text>
+<text x="856" y="158" class="t t-s" text-anchor="middle"></text>
+<text x="856" y="170" class="t t-s t-mono" text-anchor="middle">CP/M, MS-DOS, Mac OS,</text>
+<text x="856" y="184" class="t t-s t-mono" text-anchor="middle">Windows, Linux (1991)</text>
+<text x="856" y="212" class="t t-s" text-anchor="middle">Un usuario, una máquina</text>
+<text x="856" y="227" class="t t-s" text-anchor="middle">barata; después redes y</text>
+<text x="856" y="242" class="t t-s" text-anchor="middle">multitarea.</text>
+<text x="856" y="273" class="t t-s t-m" text-anchor="middle">Hoy: la mezcla de todos</text>
+<text x="856" y="288" class="t t-s t-m" text-anchor="middle">los pasos.</text>
+</svg></div><figcaption><b>Cinco pasos, cada uno resuelve el problema del anterior.</b> De izquierda a derecha: monitores de lotes (1950–1960), multiprogramación (años 60), tiempo compartido (1961–1965), Unix (1969–1973) y el computador personal (1974–1991). Cada columna muestra el sistema representativo, la idea y el problema que quedó abierto.</figcaption></figure></section>
+<section><h2>Las familias de hoy: Unix y Linux, la línea Windows NT, el núcleo XNU de macOS, Android e iOS</h2><div class="prose"><p>Casi cualquier equipo que uses cae en cuatro familias, y conviene saber de cuál es cada una porque las prácticas del curso se hacen en las tres que tienes a mano.</p><p><b>Unix y Linux.</b> Linux es <b>solo un núcleo</b>, escrito desde 1991 por Linus Torvalds y desarrollado hoy por miles de personas. Lo que se instala (Ubuntu, Debian, Fedora…) es una <b>distribución</b> (<i>distribution</i>): el núcleo Linux más las herramientas del proyecto GNU (<i>GNU's Not Unix</i>), un gestor de paquetes y una configuración. A la rama BSD (FreeBSD, OpenBSD, NetBSD) pertenece otra línea de sistemas, descendiente directa del Unix de Berkeley. Linux domina los servidores y la nube; desde noviembre de 2017 todos los sistemas de la lista TOP500 (el ranking semestral de las 500 supercomputadoras más potentes) lo usan.</p><p><b>Windows NT.</b> Windows 95, 98 y Me eran la línea heredera de MS-DOS. La otra línea, <b>NT</b> (<i>New Technology</i>), diseñada desde 1988 con Dave Cutler al frente, es la que tienen Windows 2000, XP, 7, 10, 11 y todas las ediciones de Server: el archivo del núcleo se llama <code>ntoskrnl.exe</code>. NT es un núcleo propietario con interfaces de programación propias: la API (<i>Application Programming Interface</i>, interfaz de programación) de Win32.</p><p><b>XNU en macOS.</b> XNU (<i>X is Not Unix</i>) es el núcleo de macOS, iOS, iPadOS, watchOS y tvOS. Combina el micronúcleo <b>Mach</b>, nacido en la Universidad Carnegie Mellon, con una capa BSD que le da la interfaz de Unix y un marco para controladores propio. Su origen es NeXTSTEP, el sistema de la empresa NeXT, que Apple compró en 1997. Con la capa BSD es un sistema compatible con Unix y macOS está certificado como tal.</p><p><b>Android e iOS.</b> Android corre sobre un núcleo Linux modificado, con su propia biblioteca estándar y un entorno de ejecución para aplicaciones en Kotlin y Java; cada aplicación se ejecuta como un usuario distinto de Linux. iOS es XNU con otras capas encima. El mismo teléfono tiene además otro procesador, el módem (<i>baseband processor</i>), que corre su propio sistema operativo en tiempo real.</p><div class="tbl"><table><thead><tr><th>Familia</th><th>Núcleo</th><th>Estructura</th><th>Dónde lo encuentras</th></tr></thead><tbody><tr><td>Linux</td><td>Linux</td><td>monolítico (con módulos)</td><td>servidores, nube, Android, routers</td></tr><tr><td>BSD</td><td>FreeBSD, OpenBSD</td><td>monolítico</td><td>servidores, equipos de red</td></tr><tr><td>Windows</td><td>NT</td><td>híbrido</td><td>escritorio, Server</td></tr><tr><td>Apple</td><td>XNU</td><td>híbrido (Mach + BSD)</td><td>Mac, iPhone, iPad</td></tr></tbody></table></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira qué núcleo y qué versión corre tu equipo</h3></div><p>Vas a preguntarle a tu equipo cómo se llama su núcleo, su versión y su arquitectura. Son comandos de solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-ComputerInfo -Property OsName,OsVersion,OsBuildNumber,OsArchitecture</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>uname -a</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>uname -sr</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Compara el resultado con el nombre comercial del sistema (Windows 11, macOS Sonoma, Ubuntu…).</span></li><li><span>En macOS y Linux, <code>uname -s</code> da el nombre del núcleo y <code>uname -r</code>, su versión. En Windows, <code>OsVersion</code> es la versión del núcleo NT (por ejemplo, 10.0.19045), aunque el nombre comercial sea «Windows 10» u otro.</span></li></ol><p><b>Qué observar:</b> que el nombre del núcleo (<code>Linux</code>, <code>Darwin</code>, NT) y su versión no coinciden con el nombre comercial. En macOS verás <code>Darwin</code> y un número de versión propio, porque Darwin es la base abierta de XNU. También la arquitectura (<code>x86_64</code>, <code>arm64</code>, «64 bits»): el sistema operativo se compila para un conjunto de instrucciones concreto.</p></div></section>
+<section><h2>Estructuras del núcleo: monolítico, por capas, micronúcleo (Mach, seL4), híbrido y exokernel</h2><div class="prose"><p>Dentro del núcleo, ¿cuánto código debe correr con todos los privilegios? Esa pregunta tiene cinco respuestas históricas.</p><p><b>Monolítico</b> (<i>monolithic</i>). Todo el núcleo es un solo programa grande en modo núcleo: planificador, memoria, sistema de archivos, controladores y red comparten un espacio de direcciones y se llaman entre sí como funciones. Es lo más rápido porque no hay fronteras internas. Su riesgo: un error en cualquier controlador puede tumbar el sistema entero. Linux y los BSD son así, aunque Linux permite cargar y descargar partes (los <i>módulos del núcleo</i>) sin reiniciar.</p><p><b>Por capas</b> (<i>layered</i>). El sistema se divide en niveles: cada capa solo usa servicios de la inmediatamente inferior. El primer ejemplo famoso es THE (1968), de Edsger Dijkstra, con seis capas, desde la que reparte el procesador hasta la del operador. Es fácil de verificar, pero es rígido: pocas veces una función encaja limpiamente en un solo nivel. Hoy la idea sobrevive como disciplina de diseño, no como estructura exacta.</p><p><b>Micronúcleo</b> (<i>microkernel</i>). Se deja en modo núcleo lo mínimo: espacios de direcciones, hilos y paso de mensajes (<b>IPC</b>, <i>Inter-Process Communication</i>, comunicación entre procesos). El sistema de archivos, la red y los controladores corren como programas normales en modo usuario, los <b>servidores</b>. Un servidor que falla se reinicia sin tumbar el sistema. Ejemplos: Mach (1985, Carnegie Mellon), la familia L4, MINIX 3, QNX y <b>seL4</b>, el más conocido de los núcleos con una demostración matemática de que su código cumple su especificación. El precio: cada petición cruza la frontera varias veces.</p><p><b>Híbrido</b> (<i>hybrid</i>). Un micronúcleo al que se le devolvió al núcleo lo que era demasiado lento fuera. Windows NT nació con esa forma y XNU mezcla Mach con BSD en un solo espacio de direcciones. En la práctica se comportan casi como monolíticos con mejor organización.</p><p><b>Exokernel</b> (<i>exokernel</i>). Idea de MIT (1995): el núcleo solo reparte recursos físicos, de forma segura, y cada aplicación trae su propia biblioteca (<i>library operating system</i>, libOS) con las abstracciones que le convengan. Es un diseño de investigación que influyó en los <i>unikernels</i> (sistemas que empaquetan una sola aplicación con solo las piezas del sistema que necesita) y en la virtualización.</p></div><figure class="fig fig-comparacion" id="01-diagrama-3"><div class="lienzo"><svg viewBox="0 0 940 470" style="min-width:820px" role="img" aria-label="Cinco estructuras de núcleo, cada una dibujada con una zona de modo usuario arriba y una de modo núcleo abajo. Monolítico: todo en un solo bloque en modo núcleo (Linux, BSD). Por capas: seis capas apiladas, cada una solo usa la de abajo (THE): 0 procesador, 1 memoria, 2 consola del operador, 3 E/S con búfer, 4 programas de usuario y 5 operador. Micronúcleo: un núcleo mínimo con IPC, memoria y planificación, y el sistema de archivos, la red y los controladores como servidores en modo usuario (Mach, MINIX 3, seL4, QNX). Híbrido: un micronúcleo al que se le devolvieron al núcleo los servicios de rendimiento (Windows NT, XNU). Exokernel: un núcleo que solo reparte recursos físicos y bibliotecas en cada aplicación que construyen las abstracciones (Aegis y Xok, de MIT)." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s01d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CINCO ESTRUCTURAS: CUÁNTO VIVE DENTRO DEL NÚCLEO</text>
+<text x="106" y="48" class="t t-b" text-anchor="middle">Monolítico</text>
+<rect x="20" y="60" width="172" height="150" rx="8" class="caja"/>
+<text x="28" y="76" class="t t-xs t-m" text-anchor="start">modo usuario</text>
+<rect x="20" y="222" width="172" height="170" rx="8" class="caja"/>
+<text x="28" y="238" class="t t-xs t-m" text-anchor="start">modo núcleo</text>
+<text x="106" y="414" class="t t-s t-b" text-anchor="middle">Linux, BSD</text>
+<rect x="30" y="84" width="152" height="40" rx="6" class="c-apl"/>
+<text x="106" y="108" class="t t-xs" text-anchor="middle">aplicaciones</text>
+<rect x="30" y="246" width="152" height="134" rx="6" class="c-red"/>
+<text x="106" y="268" class="t t-s" text-anchor="middle">planificador</text>
+<text x="106" y="292" class="t t-s" text-anchor="middle">memoria</text>
+<text x="106" y="316" class="t t-s" text-anchor="middle">sistema de archivos</text>
+<text x="106" y="340" class="t t-s" text-anchor="middle">controladores</text>
+<text x="106" y="364" class="t t-s" text-anchor="middle">red</text>
+<line x1="106" y1="212" x2="106" y2="220" class="ln s-red" marker-end="url(#s01d3-red)" style="stroke-width:1.4"/>
+<text x="294" y="48" class="t t-b" text-anchor="middle">Por capas</text>
+<rect x="208" y="60" width="172" height="150" rx="8" class="caja"/>
+<text x="216" y="76" class="t t-xs t-m" text-anchor="start">modo usuario</text>
+<rect x="208" y="222" width="172" height="170" rx="8" class="caja"/>
+<text x="216" y="238" class="t t-xs t-m" text-anchor="start">modo núcleo</text>
+<text x="294" y="414" class="t t-s t-b" text-anchor="middle">THE (1968)</text>
+<rect x="218" y="84" width="152" height="24" rx="6" class="c-apl"/>
+<text x="294" y="100" class="t t-xs" text-anchor="middle">capa 5: operador</text>
+<rect x="218" y="114" width="152" height="24" rx="6" class="c-apl"/>
+<text x="294" y="130" class="t t-xs" text-anchor="middle">capa 4: programas</text>
+<rect x="218" y="246" width="152" height="24" rx="6" class="c-red"/>
+<text x="294" y="262" class="t t-xs" text-anchor="middle">capa 3: E/S con búfer</text>
+<rect x="218" y="273" width="152" height="24" rx="6" class="c-red"/>
+<text x="294" y="289" class="t t-xs" text-anchor="middle">capa 2: consola operador</text>
+<rect x="218" y="300" width="152" height="24" rx="6" class="c-red"/>
+<text x="294" y="316" class="t t-xs" text-anchor="middle">capa 1: memoria</text>
+<rect x="218" y="327" width="152" height="24" rx="6" class="c-red"/>
+<text x="294" y="343" class="t t-xs" text-anchor="middle">capa 0: procesador</text>
+<line x1="294" y1="212" x2="294" y2="220" class="ln s-red" marker-end="url(#s01d3-red)" style="stroke-width:1.4"/>
+<text x="482" y="48" class="t t-b" text-anchor="middle">Micronúcleo</text>
+<rect x="396" y="60" width="172" height="150" rx="8" class="caja"/>
+<text x="404" y="76" class="t t-xs t-m" text-anchor="start">modo usuario</text>
+<rect x="396" y="222" width="172" height="170" rx="8" class="caja"/>
+<text x="404" y="238" class="t t-xs t-m" text-anchor="start">modo núcleo</text>
+<text x="482" y="414" class="t t-s t-b" text-anchor="middle">Mach, MINIX 3, seL4, QNX</text>
+<rect x="402" y="84" width="78" height="34" rx="6" class="c-tra"/>
+<text x="441" y="105" class="t t-xs" text-anchor="middle">archivos</text>
+<rect x="484" y="84" width="78" height="34" rx="6" class="c-tra"/>
+<text x="523" y="105" class="t t-xs" text-anchor="middle">red</text>
+<rect x="402" y="124" width="78" height="34" rx="6" class="c-tra"/>
+<text x="441" y="145" class="t t-xs" text-anchor="middle">disco</text>
+<rect x="484" y="124" width="78" height="34" rx="6" class="c-apl"/>
+<text x="523" y="145" class="t t-xs" text-anchor="middle">apps</text>
+<text x="482" y="182" class="t t-xs t-m" text-anchor="middle">servidores en modo usuario</text>
+<rect x="426" y="262" width="112" height="90" rx="6" class="c-red"/>
+<text x="482" y="305" class="t t-s t-b" text-anchor="middle">micronúcleo</text>
+<text x="482" y="320" class="t t-xs" text-anchor="middle">IPC · memoria</text>
+<text x="482" y="340" class="t t-xs" text-anchor="middle">planificación</text>
+<line x1="482" y1="212" x2="482" y2="220" class="ln s-red" marker-end="url(#s01d3-red)" style="stroke-width:1.4"/>
+<text x="670" y="48" class="t t-b" text-anchor="middle">Híbrido</text>
+<rect x="584" y="60" width="172" height="150" rx="8" class="caja"/>
+<text x="592" y="76" class="t t-xs t-m" text-anchor="start">modo usuario</text>
+<rect x="584" y="222" width="172" height="170" rx="8" class="caja"/>
+<text x="592" y="238" class="t t-xs t-m" text-anchor="start">modo núcleo</text>
+<text x="670" y="414" class="t t-s t-b" text-anchor="middle">Windows NT, XNU</text>
+<rect x="590" y="84" width="78" height="34" rx="6" class="c-tra"/>
+<text x="629" y="105" class="t t-xs" text-anchor="middle">subsistemas</text>
+<rect x="672" y="84" width="78" height="34" rx="6" class="c-apl"/>
+<text x="711" y="105" class="t t-xs" text-anchor="middle">apps</text>
+<text x="670" y="150" class="t t-xs t-m" text-anchor="middle">algunos servicios fuera</text>
+<rect x="594" y="246" width="152" height="134" rx="6" class="c-red"/>
+<text x="670" y="268" class="t t-s" text-anchor="middle">micronúcleo: IPC, hilos</text>
+<text x="670" y="292" class="t t-s" text-anchor="middle">memoria</text>
+<text x="670" y="316" class="t t-s" text-anchor="middle">sistema de archivos</text>
+<text x="670" y="340" class="t t-s" text-anchor="middle">controladores</text>
+<text x="670" y="364" class="t t-s" text-anchor="middle">red</text>
+<line x1="670" y1="212" x2="670" y2="220" class="ln s-red" marker-end="url(#s01d3-red)" style="stroke-width:1.4"/>
+<text x="858" y="48" class="t t-b" text-anchor="middle">Exokernel</text>
+<rect x="772" y="60" width="172" height="150" rx="8" class="caja"/>
+<text x="780" y="76" class="t t-xs t-m" text-anchor="start">modo usuario</text>
+<rect x="772" y="222" width="172" height="170" rx="8" class="caja"/>
+<text x="780" y="238" class="t t-xs t-m" text-anchor="start">modo núcleo</text>
+<text x="858" y="414" class="t t-s t-b" text-anchor="middle">Aegis y Xok (MIT, 1995)</text>
+<rect x="778" y="84" width="78" height="50" rx="6" class="c-apl"/>
+<text x="817" y="107" class="t t-xs t-b" text-anchor="middle">app</text>
+<text x="817" y="122" class="t t-xs t-m" text-anchor="middle">+ libOS</text>
+<rect x="860" y="84" width="78" height="50" rx="6" class="c-apl"/>
+<text x="899" y="107" class="t t-xs t-b" text-anchor="middle">app</text>
+<text x="899" y="122" class="t t-xs t-m" text-anchor="middle">+ libOS</text>
+<text x="858" y="160" class="t t-xs t-m" text-anchor="middle">las abstracciones viven</text>
+<text x="858" y="174" class="t t-xs t-m" text-anchor="middle">en cada aplicación</text>
+<rect x="802" y="290" width="112" height="56" rx="6" class="c-red"/>
+<text x="858" y="316" class="t t-s t-b" text-anchor="middle">exokernel</text>
+<text x="858" y="331" class="t t-xs" text-anchor="middle">reparte recursos</text>
+<line x1="858" y1="212" x2="858" y2="220" class="ln s-red" marker-end="url(#s01d3-red)" style="stroke-width:1.4"/>
+<text x="20" y="446" class="t t-s t-m" text-anchor="start">Más abajo en cada columna, menos cosas pueden fallar dentro del núcleo; más arriba, menos cruces de frontera.</text>
+</svg></div><figcaption><b>Cinco estructuras de núcleo.</b> Cada columna tiene una zona de modo usuario arriba y una de modo núcleo abajo. En el monolítico todo está dentro; por capas, dentro y apilado; en el micronúcleo, dentro solo lo mínimo y los servidores afuera; en el híbrido, un micronúcleo con los servicios de rendimiento devueltos al núcleo; en el exokernel, casi nada dentro.</figcaption></figure><div class="prose"><p>En 1992, Andrew Tanenbaum, el autor de MINIX, publicó que Linux estaba obsoleto por ser monolítico; Torvalds respondió con argumentos de rendimiento y de práctica. Treinta años después, ambas ideas conviven: los servidores usan Linux monolítico y los sistemas críticos de seguridad usan micronúcleos. Para ver el costo concreto, sigue la misma lectura de archivo por dos diseños.</p></div><figure class="fig fig-flujo" id="01-diagrama-6"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:800px" role="img" aria-label="Dos diagramas de secuencia de una lectura de archivo cuyo bloque no está en la caché. A la izquierda, un núcleo monolítico: la aplicación hace una llamada al sistema, el núcleo (con el sistema de archivos y el controlador dentro) lee el disco y vuelve: 2 cruces de la frontera. A la derecha, un micronúcleo: la aplicación envía un mensaje al servidor de archivos a través del micronúcleo, el servidor envía otro al controlador del disco, las respuestas hacen el camino inverso: 8 cruces de la frontera." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s01d6-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s01d6-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s01d6-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="s01d6-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA MISMA LECTURA EN DOS DISEÑOS: 2 CRUCES FRENTE A 8</text>
+<text x="190" y="52" class="t t-b" text-anchor="middle">Monolítico</text>
+<text x="700" y="52" class="t t-b" text-anchor="middle">Micronúcleo</text>
+<rect x="18" y="62" width="104" height="40" rx="6" class="c-enl"/>
+<text x="70" y="80" class="t t-s t-b" text-anchor="middle">Aplicación</text>
+<text x="70" y="95" class="t t-xs t-m" text-anchor="middle">modo usuario</text>
+<line x1="70" y1="102" x2="70" y2="520" class="vida"/>
+<rect x="138" y="62" width="104" height="40" rx="6" class="c-red"/>
+<text x="190" y="80" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="190" y="95" class="t t-xs t-m" text-anchor="middle">todo dentro</text>
+<line x1="190" y1="102" x2="190" y2="520" class="vida"/>
+<rect x="258" y="62" width="104" height="40" rx="6" class="c-fis"/>
+<text x="310" y="80" class="t t-s t-b" text-anchor="middle">Disco</text>
+<text x="310" y="95" class="t t-xs t-m" text-anchor="middle">hardware</text>
+<line x1="310" y1="102" x2="310" y2="520" class="vida"/>
+<rect x="468" y="62" width="104" height="40" rx="6" class="c-enl"/>
+<text x="520" y="80" class="t t-s t-b" text-anchor="middle">Aplicación</text>
+<text x="520" y="95" class="t t-xs t-m" text-anchor="middle">usuario</text>
+<line x1="520" y1="102" x2="520" y2="520" class="vida"/>
+<rect x="588" y="62" width="104" height="40" rx="6" class="c-red"/>
+<text x="640" y="80" class="t t-s t-b" text-anchor="middle">Micronúcleo</text>
+<text x="640" y="95" class="t t-xs t-m" text-anchor="middle">IPC</text>
+<line x1="640" y1="102" x2="640" y2="520" class="vida"/>
+<rect x="708" y="62" width="104" height="40" rx="6" class="c-tra"/>
+<text x="760" y="80" class="t t-s t-b" text-anchor="middle">Servidor FS</text>
+<text x="760" y="95" class="t t-xs t-m" text-anchor="middle">usuario</text>
+<line x1="760" y1="102" x2="760" y2="520" class="vida"/>
+<rect x="828" y="62" width="104" height="40" rx="6" class="c-tra"/>
+<text x="880" y="80" class="t t-s t-b" text-anchor="middle">Controlador</text>
+<text x="880" y="95" class="t t-xs t-m" text-anchor="middle">usuario</text>
+<line x1="880" y1="102" x2="880" y2="520" class="vida"/>
+<line x1="74" y1="140" x2="186" y2="140" class="ln s-enl" marker-end="url(#s01d6-enl)" style="stroke-width:1.8"/>
+<text x="130" y="132" class="t t-xs t-b k-enl" text-anchor="middle">① read (cruce 1)</text>
+<line x1="194" y1="196" x2="306" y2="196" class="ln s-red" marker-end="url(#s01d6-red)" style="stroke-width:1.8"/>
+<text x="250" y="188" class="t t-xs t-b k-red" text-anchor="middle">② lee el bloque</text>
+<line x1="306" y1="252" x2="194" y2="252" class="ln ln-d s-fis" marker-end="url(#s01d6-fis)" style="stroke-width:1.8"/>
+<text x="250" y="244" class="t t-xs t-b k-fis" text-anchor="middle">③ interrupción</text>
+<line x1="186" y1="308" x2="74" y2="308" class="ln s-enl" marker-end="url(#s01d6-enl)" style="stroke-width:1.8"/>
+<text x="130" y="300" class="t t-xs t-b k-enl" text-anchor="middle">④ regreso (cruce 2)</text>
+<rect x="20" y="400" width="340" height="40" rx="8" class="c-enl"/>
+<text x="190" y="425" class="t t-b k-enl" text-anchor="middle">2 cruces de la frontera</text>
+<line x1="524" y1="136" x2="636" y2="136" class="ln s-enl" marker-end="url(#s01d6-enl)" style="stroke-width:1.6"/>
+<text x="580" y="130" class="t t-xs t-b k-enl" text-anchor="middle">① send(FS) · cruce 1</text>
+<line x1="644" y1="174" x2="756" y2="174" class="ln s-red" marker-end="url(#s01d6-red)" style="stroke-width:1.6"/>
+<text x="700" y="168" class="t t-xs t-b k-red" text-anchor="middle">② entrega · cruce 2</text>
+<line x1="756" y1="212" x2="644" y2="212" class="ln s-tra" marker-end="url(#s01d6-tra)" style="stroke-width:1.6"/>
+<text x="700" y="206" class="t t-xs t-b k-tra" text-anchor="middle">③ send(disco) · cruce 3</text>
+<line x1="644" y1="250" x2="876" y2="250" class="ln s-red" marker-end="url(#s01d6-red)" style="stroke-width:1.6"/>
+<text x="760" y="244" class="t t-xs t-b k-red" text-anchor="middle">④ entrega · cruce 4</text>
+<line x1="876" y1="288" x2="644" y2="288" class="ln s-tra" marker-end="url(#s01d6-tra)" style="stroke-width:1.6"/>
+<text x="760" y="282" class="t t-xs t-b k-tra" text-anchor="middle">⑤ respuesta · cruce 5</text>
+<line x1="644" y1="326" x2="756" y2="326" class="ln s-red" marker-end="url(#s01d6-red)" style="stroke-width:1.6"/>
+<text x="700" y="320" class="t t-xs t-b k-red" text-anchor="middle">⑥ entrega · cruce 6</text>
+<line x1="756" y1="364" x2="644" y2="364" class="ln s-tra" marker-end="url(#s01d6-tra)" style="stroke-width:1.6"/>
+<text x="700" y="358" class="t t-xs t-b k-tra" text-anchor="middle">⑦ respuesta · cruce 7</text>
+<line x1="636" y1="402" x2="524" y2="402" class="ln s-red" marker-end="url(#s01d6-red)" style="stroke-width:1.6"/>
+<text x="580" y="396" class="t t-xs t-b k-red" text-anchor="middle">⑧ entrega · cruce 8</text>
+<rect x="470" y="450" width="450" height="40" rx="8" class="c-apl"/>
+<text x="695" y="475" class="t t-b k-apl" text-anchor="middle">8 cruces de la frontera</text>
+<text x="20" y="520" class="t t-s t-m" text-anchor="start">Si el bloque ya está en la caché, el monolítico sigue en 2 cruces y el micronúcleo baja a 4: el costo del diseño depende de cuánto trabajo hay detrás.</text>
+</svg></div><figcaption><b>La misma lectura en dos diseños.</b> A la izquierda, el núcleo monolítico: la aplicación hace una llamada al sistema (cruce 1), el núcleo lee el disco y vuelve (cruce 2). A la derecha, el micronúcleo: la aplicación envía un mensaje al servidor de archivos a través del micronúcleo (cruces 1 y 2), el servidor se lo pide al controlador (3 y 4), las respuestas regresan por el mismo camino (5 a 8). Si el bloque está en la caché, el micronúcleo baja a 4 cruces.</figcaption></figure><div class="lab" id="01-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Monolítico frente a micronúcleo: sigue la misma lectura de archivo por los dos diseños y cuenta los cruces de frontera</h3></div><p class="hint">Decide si el servicio de archivos y el controlador del disco viven dentro del núcleo o afuera, y si el bloque ya está en la caché. Mira cuántos cruces cuesta la lectura y qué fracción del tiempo se va en cruzar. Sube el costo del cruce de 200 ns a 2 µs, y baja el trabajo a una lectura de caché: mira cuándo el diseño empieza a importar.</p><style>
+[id="01-lab-2"] .s01b-cadena{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px 0}
+[id="01-lab-2"] .s01b-caja{flex:1 1 130px;border:1.5px solid var(--line);border-radius:8px;padding:8px;text-align:center;font:600 .86rem var(--f-display);background:var(--paper)}
+[id="01-lab-2"] .s01b-caja small{display:block;font:500 .72rem var(--f-mono);color:var(--muted)}
+[id="01-lab-2"] .s01b-caja.u{border-color:var(--c-enl);background:var(--c-enl-s)}
+[id="01-lab-2"] .s01b-caja.k{border-color:var(--c-red);background:var(--c-red-s)}
+[id="01-lab-2"] .s01b-flecha{flex:0 0 auto;align-self:center;padding:0 6px;font:700 .8rem var(--f-mono);color:var(--warm)}
+[id="01-lab-2"] table.s01b-t{border-collapse:collapse;width:100%;font:500 .86rem var(--f-mono)}
+[id="01-lab-2"] .s01b-t th,[id="01-lab-2"] .s01b-t td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}
+[id="01-lab-2"] .s01b-t th:first-child,[id="01-lab-2"] .s01b-t td:first-child{text-align:left;font-family:var(--f-display)}
+[id="01-lab-2"] .s01b-t tr.sel{background:var(--accent-soft);font-weight:700}
+[id="01-lab-2"] .s01b-barra{height:14px;border-radius:4px;background:var(--paper);border:1px solid var(--line);overflow:hidden;display:flex;min-width:70px}
+[id="01-lab-2"] .s01b-barra i{display:block;height:100%}
+[id="01-lab-2"] .s01b-leyenda{display:flex;gap:14px;font:500 .78rem var(--f-display);color:var(--muted);flex-wrap:wrap}
+</style>
+<div class="opciones">
+  <label>Servicio de archivos
+    <select id="s01b-fs"><option value="0">dentro del núcleo</option><option value="1">fuera, en modo usuario</option></select>
+  </label>
+  <label>Controlador del disco
+    <select id="s01b-dr"><option value="0">dentro del núcleo</option><option value="1">fuera, en modo usuario</option></select>
+  </label>
+  <label><span><input type="checkbox" id="s01b-ca"> El bloque ya está en la caché (no hay que ir al disco)</span></label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="s01b-c">Costo de cada cruce de la frontera</label><output id="s01b-c-o"></output><input type="range" id="s01b-c" min="50" max="2000" step="10" value="200"></div>
+</div>
+<div class="s01b-cadena" id="s01b-cad" aria-hidden="true"></div>
+<div style="overflow-x:auto" aria-hidden="true"><table class="s01b-t">
+  <thead><tr><th>Diseño</th><th>Cruces</th><th>Tiempo</th><th>Cruce ÷ trabajo</th><th>Cruzando / trabajo</th></tr></thead>
+  <tbody id="s01b-tb"></tbody>
+</table></div>
+<div class="s01b-leyenda" aria-hidden="true"><span><b style="color:var(--warm)">■</b> tiempo cruzando</span><span><b style="color:var(--c-enl)">■</b> trabajo útil (disco o caché)</span></div>
+<p class="hint">Supuestos: la aplicación siempre corre en modo usuario; entre dos componentes de modo usuario el mensaje pasa por el núcleo (2 cruces); trabajo útil: 75 µs si hay que leer un SSD, 1 µs si el bloque está en la caché.</p>
+<div class="readout texto" id="s01b-out" aria-live="polite"></div></div></section>
+<section><h2>Qué pasa desde que se enciende el equipo: firmware, UEFI, cargador de arranque y el primer proceso</h2><div class="prose"><p>Al encender el equipo la RAM tiene basura y ningún programa está cargado. El sistema operativo no puede cargarse a sí mismo porque aún no existe. La solución es una <b>cadena de arranque</b> (<i>boot chain</i>): cada etapa es un programa pequeño que sabe cargar al siguiente, que es más grande y más capaz. Las bases de hardware (vector de reinicio, modo M, arranque seguro) están en el <a href="https://aaramirez.github.io/arquitectura-del-computador/13-interrupciones-y-privilegios.html" target="_blank" rel="noopener">capítulo 13 de Arquitectura del computador</a>; aquí seguimos la parte de software, en un PC moderno.</p><ol class="steps"><li><span><b>Firmware.</b> El procesador empieza a ejecutar desde una dirección fija mapeada a una memoria flash de la placa. Hoy ese programa es <b>UEFI</b> (<i>Unified Extensible Firmware Interface</i>, interfaz de firmware extensible unificada), que sustituyó a la BIOS (<i>Basic Input/Output System</i>) de 1981. Inicializa la memoria y los buses, comprueba el hardware y busca dónde está el sistema operativo.</span></li><li><span><b>Cargador de arranque</b> (<i>boot loader</i>). UEFI sabe leer sistemas de archivos FAT (<i>File Allocation Table</i>, tabla de asignación de archivos), así que busca en la <b>partición del sistema EFI</b> (<i>EFI System Partition</i>, ESP) un programa con extensión <code>.efi</code>: GRUB (<i>Grand Unified Bootloader</i>) o systemd-boot en Linux, el Administrador de arranque de Windows, o el cargador de Apple. Su trabajo: elegir qué sistema arrancar, cargar la imagen del núcleo y, a menudo, un pequeño sistema de archivos temporal (<i>initramfs</i>) con los controladores necesarios para encontrar el disco real.</span></li><li><span><b>Núcleo.</b> El cargador salta al núcleo. Este inicializa la memoria, los procesadores, las interrupciones y los controladores, monta el sistema de archivos raíz y arranca el primer proceso.</span></li><li><span><b>Primer proceso.</b> En Linux es <code>init</code> o <code>systemd</code>, con identificador de proceso (<b>PID</b>, <i>Process Identifier</i>) 1, que arranca los servicios y las sesiones. En macOS es <code>launchd</code>, también PID 1. En Windows el núcleo crea un proceso <code>System</code> (PID 4) y su primer proceso de usuario es <code>smss.exe</code>, el administrador de sesiones, que lanza el inicio de sesión. <b>Todo proceso del equipo desciende de ese primero</b>: lo veremos en el capítulo 3.</span></li></ol><p>Con <b>arranque seguro</b> (<i>secure boot</i>) cada etapa verifica la firma digital de la siguiente antes de saltar a ella; el tema vuelve en el capítulo 14, «Seguridad del sistema». En el tiempo: unos segundos, la mayoría esperando al disco y a los controladores.</p><p>La figura siguiente usa nombres que el <a href="02-llamadas-al-sistema.html">capítulo 2</a> explica con calma; por ahora basta esto. Los <b>modos</b> son tres niveles de privilegio: M (<i>machine</i>, máquina, el del firmware), S (<i>supervisor</i>, el del núcleo) y U (<i>user</i>, usuario, el de los programas). <code>stvec</code> es el registro donde el núcleo anota adónde saltar cuando algo lo llama, y <code>mret</code> y <code>sret</code> son las instrucciones que bajan de privilegio, de M a S y de S a U. La <b>ROM</b> (<i>Read-Only Memory</i>, memoria de solo lectura) guarda el primer programa, y un <b>marco</b> (<i>frame</i>) es un bloque de 4 KiB de la RAM.</p></div><figure class="fig fig-flujo" id="01-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:780px" role="img" aria-label="Diagrama de secuencia del arranque del sistema de juguete. Participantes: el firmware en modo M, el cargador en modo S, el núcleo en modo S y la consola en modo U. 1, al encender, el procesador salta a la ROM de reinicio en modo M. 2, el firmware inicializa la RAM y la consola y baja a modo S con mret para saltar al cargador. 3, el cargador lee la imagen del núcleo desde el disco a los marcos 0 y 1. 4, salta al núcleo. 5, el núcleo configura stvec y su tabla de llamadas provisional. 6, carga la consola en el marco 2 y ejecuta sret: el procesador pasa a modo U. 7, la consola le pide al núcleo que escriba el indicador y que le dé una tecla. Fases: modo M, modo S y modo U." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="s01d4-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="s01d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="s01d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL ARRANQUE DEL SISTEMA DE JUGUETE: CADA ETAPA BAJA EL PRIVILEGIO</text>
+<rect x="50" y="40" width="120" height="44" rx="6" class="c-fis"/>
+<text x="110" y="60" class="t t-s t-b" text-anchor="middle">Firmware</text>
+<text x="110" y="75" class="t t-xs t-m" text-anchor="middle">modo M</text>
+<line x1="110" y1="84" x2="110" y2="540" class="vida"/>
+<rect x="260" y="40" width="120" height="44" rx="6" class="c-red"/>
+<text x="320" y="60" class="t t-s t-b" text-anchor="middle">Cargador</text>
+<text x="320" y="75" class="t t-xs t-m" text-anchor="middle">modo S</text>
+<line x1="320" y1="84" x2="320" y2="540" class="vida"/>
+<rect x="470" y="40" width="120" height="44" rx="6" class="c-red"/>
+<text x="530" y="60" class="t t-s t-b" text-anchor="middle">Núcleo</text>
+<text x="530" y="75" class="t t-xs t-m" text-anchor="middle">modo S</text>
+<line x1="530" y1="84" x2="530" y2="540" class="vida"/>
+<rect x="680" y="40" width="120" height="44" rx="6" class="c-enl"/>
+<text x="740" y="60" class="t t-s t-b" text-anchor="middle">Consola</text>
+<text x="740" y="75" class="t t-xs t-m" text-anchor="middle">modo U</text>
+<line x1="740" y1="84" x2="740" y2="540" class="vida"/>
+<line x1="30" y1="118" x2="106" y2="118" class="ln s-fis" marker-end="url(#s01d4-fis)" style="stroke-width:1.8"/>
+<text x="30" y="108" class="t t-s t-b k-fis" text-anchor="start">① encendido</text>
+<text x="112" y="134" class="t t-xs t-mono" text-anchor="start">pc = ROM de reinicio</text>
+<path d="M110 160 h40 v20 h-36" class="ln s-fis" marker-end="url(#s01d4-fis)" style="fill:none"/>
+<text x="158" y="168" class="t t-s t-b k-fis" text-anchor="start">② inicializa RAM y consola</text>
+<text x="158" y="183" class="t t-xs t-mono" text-anchor="start">delegación; mret baja a modo S</text>
+<line x1="114" y1="214" x2="316" y2="214" class="ln s-fis" marker-end="url(#s01d4-fis)" style="stroke-width:1.8"/>
+<text x="215" y="206" class="t t-s t-b k-fis" text-anchor="middle">salta al cargador</text>
+<path d="M320 244 h40 v20 h-36" class="ln s-red" marker-end="url(#s01d4-red)" style="fill:none"/>
+<text x="368" y="252" class="t t-s t-b k-red" text-anchor="start">③ lee el núcleo del disco</text>
+<text x="368" y="267" class="t t-xs t-mono" text-anchor="start">a los marcos 0 y 1 (8 KiB)</text>
+<line x1="324" y1="300" x2="526" y2="300" class="ln s-red" marker-end="url(#s01d4-red)" style="stroke-width:1.8"/>
+<text x="425" y="292" class="t t-s t-b k-red" text-anchor="middle">④ salta al núcleo</text>
+<path d="M530 330 h40 v20 h-36" class="ln s-red" marker-end="url(#s01d4-red)" style="fill:none"/>
+<text x="578" y="338" class="t t-s t-b k-red" text-anchor="start">⑤ stvec, tabla de llamadas,</text>
+<text x="578" y="353" class="t t-xs t-mono" text-anchor="start">memoria libre = marcos 4 a 15</text>
+<path d="M530 380 h40 v20 h-36" class="ln s-red" marker-end="url(#s01d4-red)" style="fill:none"/>
+<text x="578" y="388" class="t t-s t-b k-red" text-anchor="start">⑥ carga la consola (marco 2)</text>
+<line x1="534" y1="436" x2="736" y2="436" class="ln s-enl" marker-end="url(#s01d4-enl)" style="stroke-width:1.8"/>
+<text x="635" y="428" class="t t-s t-b k-enl" text-anchor="middle">sret: baja a modo U</text>
+<path d="M740 466 h40 v20 h-36" class="ln s-enl" marker-end="url(#s01d4-enl)" style="fill:none"/>
+<text x="660" y="500" class="t t-s t-b k-enl" text-anchor="end">⑦ pide «&gt; » y una tecla</text>
+<text x="660" y="515" class="t t-xs t-mono" text-anchor="end">al núcleo (rutina provisional)</text>
+<rect x="880" y="100" width="10" height="120" rx="3" class="c-fis"/>
+<text x="896" y="164" class="t t-s t-b" text-anchor="start">Modo M</text>
+<rect x="880" y="230" width="10" height="170" rx="3" class="c-red"/>
+<text x="896" y="318" class="t t-s t-b" text-anchor="start">Modo S</text>
+<rect x="880" y="410" width="10" height="110" rx="3" class="c-enl"/>
+<text x="896" y="468" class="t t-s t-b" text-anchor="start">Modo U</text>
+</svg></div><figcaption><b>El arranque del sistema de juguete.</b> Cuatro participantes: el firmware en modo M, el cargador y el núcleo en modo S, y la consola en modo U. ① El procesador salta a la ROM de reinicio. ② El firmware inicializa la RAM y la consola y baja a modo S con <code>mret</code> para saltar al cargador. ③ El cargador lee el núcleo a los marcos 0 y 1 y ④ salta a él. ⑤ El núcleo configura <code>stvec</code> y su tabla de llamadas. ⑥ Carga la consola en el marco 2 y ejecuta <code>sret</code>. ⑦ La consola le pide al núcleo que escriba el indicador y que le dé una tecla. A la derecha, las fases: modo M, modo S y modo U.</figcaption></figure><div class="lab" id="01-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Arranque animado: firmware, cargador, núcleo y primer proceso, con lo que hay en memoria en cada paso</h3></div><p class="hint">Avanza paso a paso desde el equipo apagado hasta que la consola corre el programa de la lista. Mira qué marcos de la RAM se llenan, en qué modo está el procesador y quién ejecuta. Activa el arranque seguro y altera un byte del núcleo: mira quién detiene el arranque y qué pasa si el arranque seguro está apagado.</p><style>
+[id="01-lab-1"] .s01a-modo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:600 .86rem var(--f-display)}
+[id="01-lab-1"] .s01a-chip{padding:4px 10px;border-radius:999px;border:1.5px solid var(--line);font:700 .8rem var(--f-mono)}
+[id="01-lab-1"] .s01a-chip.M{background:var(--c-fis-s);border-color:var(--c-fis);color:var(--c-fis)}
+[id="01-lab-1"] .s01a-chip.S{background:var(--c-red-s);border-color:var(--c-red);color:var(--c-red)}
+[id="01-lab-1"] .s01a-chip.U{background:var(--c-enl-s);border-color:var(--c-enl);color:var(--c-enl)}
+[id="01-lab-1"] .s01a-mem{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+[id="01-lab-1"] .s01a-m{border:1.5px solid var(--line);border-radius:6px;padding:4px 2px;text-align:center;font:600 .68rem/1.25 var(--f-mono);min-height:52px;display:grid;align-content:center;background:var(--paper);color:var(--muted)}
+[id="01-lab-1"] .s01a-m b{display:block;font-size:.8rem;color:var(--ink)}
+[id="01-lab-1"] .s01a-m.basura{background-image:repeating-linear-gradient(45deg,transparent 0 5px,var(--line) 5px 7px)}
+[id="01-lab-1"] .s01a-m.nucleo{background:var(--c-red-s);border-color:var(--c-red);color:var(--c-red)}
+[id="01-lab-1"] .s01a-m.consola{background:var(--c-enl-s);border-color:var(--c-enl);color:var(--c-enl)}
+[id="01-lab-1"] .s01a-m.lista{background:var(--c-apl-s);border-color:var(--c-apl);color:var(--c-apl)}
+[id="01-lab-1"] .s01a-m.mal{background:var(--warm-soft);border-color:var(--warm);color:var(--warm)}
+[id="01-lab-1"] .s01a-pant{background:#10141f;color:#9be7b5;font:500 .85rem/1.5 var(--f-mono);border-radius:8px;padding:8px 12px;min-height:3.6em;white-space:pre}
+[id="01-lab-1"] ol.s01a-etapas{margin:0;padding-left:1.6em;display:grid;gap:2px;font-size:.92rem}
+[id="01-lab-1"] ol.s01a-etapas li.hoy{font-weight:700;color:var(--accent)}
+[id="01-lab-1"] ol.s01a-etapas li.fut{color:var(--muted)}
+[id="01-lab-1"] ol.s01a-etapas li.fallo{font-weight:700;color:var(--warm)}
+</style>
+<div class="opciones">
+  <label><span><input type="checkbox" id="s01a-seg"> Arranque seguro: cada etapa verifica la firma de la siguiente</span></label>
+  <label><span><input type="checkbox" id="s01a-alt"> Alterar un byte de la imagen del núcleo en el disco</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="s01a-ant">Paso anterior</button>
+  <button type="button" id="s01a-sig" class="primary">Paso siguiente</button>
+  <button type="button" id="s01a-cero">Reiniciar</button>
+</div>
+<div class="s01a-modo"><span>Modo del procesador:</span><span class="s01a-chip" id="s01a-modo">apagado</span><span>Ejecuta:</span><span class="s01a-chip" id="s01a-quien">nada</span></div>
+<div class="s01a-mem" id="s01a-mem" aria-hidden="true"></div>
+<div class="s01a-pant" id="s01a-pant" aria-hidden="true"></div>
+<ol class="s01a-etapas" id="s01a-lista"></ol>
+<p class="hint">RAM de 64 KiB en 16 marcos de 4 KiB (de arriba a abajo y de izquierda a derecha, del marco 0 al 15). La ROM de reinicio y el disco están fuera de la RAM. Las rayas indican basura: contenido sin inicializar. Un marco es un bloque de 4 KiB de la RAM. Modo M es el del firmware, S el del núcleo y U el de los programas; sret y mret son las instrucciones que bajan de privilegio. El capítulo 2 los explica con calma.</p>
+<div class="readout texto" id="s01a-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lista los procesos que existen apenas arranca el equipo</h3></div><p>Vas a mirar los primeros procesos de la lista y quién es padre de quién. Son comandos de solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-Process | Sort-Object Id | Select-Object -First 10 Id,ProcessName</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Get-CimInstance Win32_Process | Sort-Object ProcessId | Select-Object -First 8 ProcessId,ParentProcessId,Name</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>ps -ax | head</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ps -ax -o pid,ppid,command | head</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ps -ef | head</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Busca el proceso con el identificador más bajo. En Linux y macOS suele ser el 1 (<code>systemd</code>, <code>init</code> o <code>launchd</code>). En Windows verás <code>Idle</code> (0) y <code>System</code> (4).</span></li><li><span>Mira la columna del padre (<code>PPID</code> o <code>ParentProcessId</code>) de cada uno.</span></li></ol><p><b>Qué observar:</b> quién es el padre de quién: casi todos los procesos de Linux y macOS tienen como ancestro el PID 1. En Windows <code>System</code> tiene padre 0, y <code>smss.exe</code> (el primer proceso de usuario) cuelga de él. Si eres curioso, fíjate cuántos de esos procesos son del propio sistema y no tuyos.</p></div></section>
+<section><h2>El sistema operativo de juguete del curso: un cargador, una consola y nada más</h2><div class="prose"><p>Para ver cada mecanismo por dentro, el curso construye <b>el sistema de juguete</b>: un sistema operativo mínimo que corre sobre <b>el computador del curso</b> de Arquitectura, ese procesador RV32I que sumaba la lista [3, 7, 1, 9, 5]. Lo ampliamos a <b>64 KiB de memoria física</b>, es decir, <b>16 marcos de 4 KiB</b>, y le damos dos modos de privilegio para los programas: <b>usuario</b> (U) y <b>supervisor</b> (S). El firmware ocupa el modo M, como en una máquina real, pero solo en el arranque.</p><p>En este capítulo el juguete es lo mínimo posible:</p><ul><li>Un <b>cargador</b> en la ROM, que lee del disco la imagen del núcleo y la copia a los marcos 0 y 1.</li><li>Un <b>núcleo</b> de 8 KiB que, por ahora, solo sabe poner la consola en memoria, ceder el control y atender dos pedidos provisionales de la consola: darle una tecla y escribir en la pantalla. Solo el núcleo toca el teclado y la pantalla.</li><li>Una <b>consola</b> en el marco 2, que pide una tecla al núcleo con una rutina provisional (el núcleo es quien lee los registros ESTADO, en 0x1000_0000, y DATO, en 0x1000_0004, del teclado del curso, porque en modo U está prohibido tocar un dispositivo), entiende una sola orden, <code>lista</code>, y pide al núcleo que escriba el resultado.</li><li>El programa de la lista, en el marco 3, que al terminar deja 25 en <code>a2</code>.</li></ul><p>No hay procesos, ni llamadas al sistema formales, ni planificador: la consola pide el programa al núcleo con esas mismas rutinas provisionales, y el capítulo 2 las reemplaza por la tabla de llamadas, con <code>read</code> y <code>write</code>. Cada capítulo agrega una pieza, hasta tener, en el capítulo 14, un sistema con procesos, hilos, planificador, cerrojos, semáforos, memoria virtual, archivos, teclado, contenedores y permisos.</p></div><figure class="fig fig-arquitectura" id="01-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="El sistema de juguete del curso. A la izquierda, el computador del curso ampliado: un procesador con modos U y S, una ROM de arranque, una RAM de 64 KiB, un disco, un teclado y una pantalla. A la derecha, el mapa de la RAM en 16 marcos de 4 KiB: los marcos 0 y 1 son del núcleo (0x0000 a 0x1FFF), el marco 2 es de la consola (0x2000), el marco 3 es del programa de la lista (0x3000) y los marcos 4 a 15 están libres." xmlns="http://www.w3.org/2000/svg">
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL SISTEMA DE JUGUETE EN EL CAPÍTULO 1: UN CARGADOR, UNA CONSOLA Y NADA MÁS</text>
+<rect x="20" y="50" width="210" height="90" rx="6" class="c-red"/>
+<text x="125" y="93" class="t t-s t-b" text-anchor="middle">Procesador RV32I</text>
+<text x="125" y="108" class="t t-xs t-m" text-anchor="middle">modos U y S (firmware en M)</text>
+<rect x="20" y="170" width="210" height="50" rx="6" class="c-fis"/>
+<text x="125" y="193" class="t t-s t-b" text-anchor="middle">ROM de arranque</text>
+<text x="125" y="208" class="t t-xs t-m" text-anchor="middle">cargador</text>
+<rect x="20" y="250" width="210" height="50" rx="6" class="caja"/>
+<text x="125" y="273" class="t t-s t-b" text-anchor="middle">Disco</text>
+<text x="125" y="288" class="t t-xs t-m" text-anchor="middle">imagen del núcleo</text>
+<rect x="20" y="330" width="210" height="50" rx="6" class="caja"/>
+<text x="125" y="353" class="t t-s t-b" text-anchor="middle">Teclado y pantalla</text>
+<text x="125" y="368" class="t t-xs t-mono" text-anchor="middle">0x1000_0000 y 0x1000_0004</text>
+<rect x="20" y="410" width="210" height="40" rx="6" class="c-enl"/>
+<text x="125" y="428" class="t t-s t-b" text-anchor="middle">RAM de 64 KiB</text>
+<text x="125" y="443" class="t t-xs t-m" text-anchor="middle">16 marcos de 4 KiB</text>
+<path d="M230 95 H280 V300" class="ln s-red" style="fill:none"/>
+<path d="M230 195 H280" class="ln ln-d s-red" style="fill:none"/>
+<path d="M230 275 H280" class="ln ln-d s-red" style="fill:none"/>
+<path d="M230 355 H280" class="ln ln-d s-red" style="fill:none"/>
+<path d="M230 430 H280" class="ln ln-d s-red" style="fill:none"/>
+<text x="285" y="60" class="t t-xs t-m" text-anchor="start">bus</text>
+<text x="350" y="42" class="t t-xs t-b t-m" text-anchor="start">marcos de la RAM</text>
+<rect x="350" y="50" width="300" height="22" rx="6" class="c-red"/>
+<text x="362" y="65" class="t t-xs t-mono" text-anchor="start">marco 0</text>
+<text x="640" y="65" class="t t-xs t-mono t-m" text-anchor="end">0x0000</text>
+<text x="452" y="65" class="t t-xs" text-anchor="start">núcleo</text>
+<rect x="350" y="75" width="300" height="22" rx="6" class="c-red"/>
+<text x="362" y="90" class="t t-xs t-mono" text-anchor="start">marco 1</text>
+<text x="640" y="90" class="t t-xs t-mono t-m" text-anchor="end">0x1000</text>
+<text x="452" y="90" class="t t-xs" text-anchor="start">núcleo</text>
+<rect x="350" y="100" width="300" height="22" rx="6" class="c-enl"/>
+<text x="362" y="115" class="t t-xs t-mono" text-anchor="start">marco 2</text>
+<text x="640" y="115" class="t t-xs t-mono t-m" text-anchor="end">0x2000</text>
+<text x="452" y="115" class="t t-xs" text-anchor="start">consola</text>
+<rect x="350" y="125" width="300" height="22" rx="6" class="c-apl"/>
+<text x="362" y="140" class="t t-xs t-mono" text-anchor="start">marco 3</text>
+<text x="640" y="140" class="t t-xs t-mono t-m" text-anchor="end">0x3000</text>
+<text x="452" y="140" class="t t-xs" text-anchor="start">lista + sus 5 números</text>
+<rect x="350" y="150" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="165" class="t t-xs t-mono" text-anchor="start">marco 4</text>
+<text x="640" y="165" class="t t-xs t-mono t-m" text-anchor="end">0x4000</text>
+<text x="452" y="165" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="175" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="190" class="t t-xs t-mono" text-anchor="start">marco 5</text>
+<text x="640" y="190" class="t t-xs t-mono t-m" text-anchor="end">0x5000</text>
+<text x="452" y="190" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="200" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="215" class="t t-xs t-mono" text-anchor="start">marco 6</text>
+<text x="640" y="215" class="t t-xs t-mono t-m" text-anchor="end">0x6000</text>
+<text x="452" y="215" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="225" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="240" class="t t-xs t-mono" text-anchor="start">marco 7</text>
+<text x="640" y="240" class="t t-xs t-mono t-m" text-anchor="end">0x7000</text>
+<text x="452" y="240" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="250" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="265" class="t t-xs t-mono" text-anchor="start">marco 8</text>
+<text x="640" y="265" class="t t-xs t-mono t-m" text-anchor="end">0x8000</text>
+<text x="452" y="265" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="275" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="290" class="t t-xs t-mono" text-anchor="start">marco 9</text>
+<text x="640" y="290" class="t t-xs t-mono t-m" text-anchor="end">0x9000</text>
+<text x="452" y="290" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="300" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="315" class="t t-xs t-mono" text-anchor="start">marco 10</text>
+<text x="640" y="315" class="t t-xs t-mono t-m" text-anchor="end">0xA000</text>
+<text x="452" y="315" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="325" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="340" class="t t-xs t-mono" text-anchor="start">marco 11</text>
+<text x="640" y="340" class="t t-xs t-mono t-m" text-anchor="end">0xB000</text>
+<text x="452" y="340" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="350" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="365" class="t t-xs t-mono" text-anchor="start">marco 12</text>
+<text x="640" y="365" class="t t-xs t-mono t-m" text-anchor="end">0xC000</text>
+<text x="452" y="365" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="375" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="390" class="t t-xs t-mono" text-anchor="start">marco 13</text>
+<text x="640" y="390" class="t t-xs t-mono t-m" text-anchor="end">0xD000</text>
+<text x="452" y="390" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="400" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="415" class="t t-xs t-mono" text-anchor="start">marco 14</text>
+<text x="640" y="415" class="t t-xs t-mono t-m" text-anchor="end">0xE000</text>
+<text x="452" y="415" class="t t-xs" text-anchor="start">libre</text>
+<rect x="350" y="425" width="300" height="22" rx="6" class="caja"/>
+<text x="362" y="440" class="t t-xs t-mono" text-anchor="start">marco 15</text>
+<text x="640" y="440" class="t t-xs t-mono t-m" text-anchor="end">0xF000</text>
+<text x="452" y="440" class="t t-xs" text-anchor="start">libre</text>
+<text x="680" y="78" class="t t-s t-m" text-anchor="start">← 8 KiB: el núcleo</text>
+<text x="680" y="128" class="t t-s t-m" text-anchor="start">← entra con lista</text>
+<text x="680" y="300" class="t t-s t-m" text-anchor="start">← cap. 9: tabla de páginas</text>
+</svg></div><figcaption><b>El sistema de juguete en el capítulo 1.</b> A la izquierda, el computador del curso ampliado: procesador, ROM de arranque, disco, teclado y pantalla, y la RAM de 64 KiB. A la derecha, el mapa de los 16 marcos de 4 KiB: núcleo en 0 y 1 (0x0000 a 0x1FFF), consola en el 2 (0x2000), el programa de la lista en el 3 (0x3000) y los marcos 4 a 15 libres.</figcaption></figure><div class="prose"><div class="tbl"><table><thead><tr><th>Cap.</th><th>Pieza que gana el sistema de juguete</th></tr></thead><tbody><tr><td>1</td><td>cargador y consola (nada más)</td></tr><tr><td>2</td><td>tabla de llamadas al sistema</td></tr><tr><td>3</td><td>procesos (bloque de control, tabla de procesos, <code>fork</code>, <code>exec</code>, <code>wait</code>)</td></tr><tr><td>4</td><td>hilos</td></tr><tr><td>5</td><td>planificador (Round Robin, cuanto de 2 ms)</td></tr><tr><td>6</td><td>cerrojos, sobre la instrucción atómica <code>amoswap.w</code></td></tr><tr><td>7</td><td>semáforos</td></tr><tr><td>9</td><td>tabla de páginas</td></tr><tr><td>10</td><td>paginación bajo demanda y reemplazo con el reloj</td></tr><tr><td>11</td><td>disco y sistema de archivos</td></tr><tr><td>12</td><td>controlador del teclado, con interrupción</td></tr><tr><td>13</td><td>contenedores</td></tr><tr><td>14</td><td>usuarios y permisos</td></tr></tbody></table></div></div><div class="caso"><b>Un caso real</b><p>El 19 de julio de 2024, millones de equipos con Windows se quedaron en una pantalla azul al reiniciar. Microsoft estimó unos 8,5 millones de equipos afectados. La causa no fue Windows: fue la actualización de un archivo de configuración de un producto de seguridad cuyo controlador corre <b>en modo núcleo</b>. El controlador leyó mal ese archivo, accedió a una dirección de memoria que no debía y, como no hay frontera entre el controlador y el resto del núcleo, el sistema entero se detuvo. Es el riesgo del diseño monolítico o híbrido en una sola imagen: el código que corre con todos los privilegios no tiene red de seguridad. En un micronúcleo, ese controlador habría sido un servidor en modo usuario y se habría reiniciado sin tumbar el equipo.</p></div><div class="ml"><b>En la práctica</b><p><b>Los sistemas operativos que no ves.</b> Un teléfono no tiene un sistema operativo, tiene varios: el sistema de aplicaciones (Android o iOS), el del módem celular, el del chip de seguridad y los de la cámara y el sensor de huellas. Cada procesador pequeño ejecuta su propio firmware, a veces con un sistema operativo en tiempo real. Los equipos de red de un operador, desde un router hasta una OLT (<i>Optical Line Terminal</i>, terminal de línea óptica), también corren un sistema operativo (casi siempre Linux). Cuando algo falla «en el equipo», conviene preguntar en cuál de ellos.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>El sistema operativo convierte un <b>hardware compartido y frágil</b> en <b>máquinas abstractas privadas y protegidas</b>. Lo hace con tres papeles a la vez: <b>abstrae</b> (procesos, memoria virtual, archivos), <b>reparte</b> (decide con políticas quién usa cada recurso) y <b>protege</b> (el modo núcleo y el modo usuario separan lo que cada programa puede tocar). Su estructura interna es una decisión de diseño: cuanto más vive dentro del núcleo, más rápido, y cuanto menos, más aislado. Y todo empieza con una cadena de arranque que baja el privilegio etapa por etapa hasta el primer proceso, del que descienden todos los demás.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia hay entre un mecanismo y una política?</summary><p>Un mecanismo es cómo se hace algo (por ejemplo, cambiar de un proceso a otro) y es fijo; una política decide qué hacer (a qué proceso le toca ahora) y se puede cambiar sin tocar el mecanismo.</p></details><details><summary>¿Por qué se inventó la multiprogramación?</summary><p>Porque en los monitores de lotes el procesador esperaba la entrada y la salida sin hacer nada; con varios trabajos en memoria, mientras uno espera, corre otro.</p></details><details><summary>¿Qué es Linux: un sistema operativo o un núcleo?</summary><p>Es solo un núcleo; el sistema que se instala (una distribución) agrega las herramientas de GNU, un gestor de paquetes y la configuración.</p></details><details><summary>¿Cuántos cruces de la frontera cuesta una lectura de archivo con el bloque en disco en un núcleo monolítico y en un micronúcleo con servidores de archivos y de disco en modo usuario?</summary><p>Dos en el monolítico (entrar y salir) y ocho en el micronúcleo (cuatro mensajes, cada uno entra al núcleo y sale hacia el destinatario).</p></details><details><summary>¿Qué impide el arranque seguro y en qué etapa?</summary><p>Impide ejecutar una etapa de arranque alterada: cada etapa verifica la firma de la siguiente, y si no coincide, el arranque se detiene antes de saltar a ella.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué hacen <code>pivot_root</code> o <code>switch_root</code> al final del <i>initramfs</i> y por qué el sistema no puede simplemente montar el disco real encima del temporal?<small>Pista: busca «switch_root initramfs pivot_root».</small></li><li>¿Qué es el <i>Management Engine</i> de Intel o el <i>Secure Enclave</i> de Apple, y qué sistema operativo corre en ellos?<small>Pista: busca «Intel Management Engine MINIX».</small></li><li>¿Qué es un puerto de Mach y por qué el IPC de XNU se basa en ellos?<small>Pista: busca «Mach ports XNU IPC».</small></li><li>¿Qué es un <i>unikernel</i> y en qué se parece a un exokernel?<small>Pista: busca «unikernel MirageOS library operating system».</small></li><li>¿Qué cambió en el arranque de un PC al pasar de la BIOS con MBR (<i>Master Boot Record</i>) a UEFI con GPT (<i>GUID Partition Table</i>)?<small>Pista: busca «MBR GPT UEFI BIOS boot differences».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pages.cs.wisc.edu/~remzi/OSTEP/intro.pdf" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces, «Introduction» <small>virtualización, concurrencia y persistencia como los tres temas de un sistema operativo, en inglés</small></a><a class="vid" href="https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html" target="_blank" rel="noopener">Dennis Ritchie, «The Evolution of the Unix Time-sharing System» <small>la historia de Unix contada por uno de sus autores, en inglés</small></a><a class="vid" href="https://multicians.org/" target="_blank" rel="noopener">Multicians.org <small>historia, documentos y personas de Multics, en inglés</small></a><a class="vid" href="https://pdos.csail.mit.edu/6.828/2008/readings/engler95exokernel.pdf" target="_blank" rel="noopener">Engler, Kaashoek y O'Toole, «Exokernel» (1995) <small>el artículo que propuso el exokernel, en inglés</small></a><a class="vid" href="https://sel4.systems/" target="_blank" rel="noopener">seL4 <small>el micronúcleo con demostración formal, en inglés</small></a><a class="vid" href="https://uefi.org/specifications" target="_blank" rel="noopener">Especificaciones de UEFI <small>cómo es el firmware moderno, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="01-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const DISCO=75000,CACHE=1000; // ns
+function nf(x,d){const s=x.toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function tm(ns){return ns>=1000?nf(ns/1000,ns>=100000?0:1)+' µs':nf(ns,0)+' ns';}
+function cruces(fs,dr,ca){
+  const aF=2*(fs?2:1);
+  if(ca)return aF;
+  const fD=(fs&&dr)?4:(fs||dr)?2:0;
+  return aF+fD;
+}
+const NOM=[[0,0,'Monolítico'],[1,0,'Archivos fuera'],[0,1,'Controlador fuera'],[1,1,'Micronúcleo']];
+function pinta(){
+  const fs=+$('#s01b-fs').value,dr=+$('#s01b-dr').value,ca=$('#s01b-ca').checked,c=+$('#s01b-c').value;
+  $('#s01b-c-o').textContent=c+' ns';
+  const trabajo=ca?CACHE:DISCO;
+  const cad=[['Aplicación','modo usuario','u'],['Servicio de archivos',fs?'modo usuario':'modo núcleo',fs?'u':'k']];
+  if(!ca)cad.push(['Controlador del disco',dr?'modo usuario':'modo núcleo',dr?'u':'k']);
+  $('#s01b-cad').innerHTML=cad.map((b,i)=>(i?'<span class="s01b-flecha">⇄</span>':'')+'<div class="s01b-caja '+b[2]+'">'+b[0]+'<small>'+b[1]+'</small></div>').join('');
+  let filas='';const res={};
+  NOM.forEach(n=>{
+    const k=cruces(n[0],n[1],ca),cr=k*c,t=cr+trabajo,ex=cr/trabajo*100;
+    res[n[2]]={k,t,ex,cr};
+    const sel=n[0]===fs&&n[1]===dr;
+    const fc=Math.max(1,Math.round(cr/t*100));
+    filas+='<tr class="'+(sel?'sel':'')+'"><td>'+n[2]+'</td><td>'+k+'</td><td>'+tm(t)+'</td><td>+'+nf(ex,ex<10?1:0)+' %</td><td><div class="s01b-barra"><i style="width:'+(cr/t*100)+'%;background:var(--warm)"></i><i style="width:'+(100-cr/t*100)+'%;background:var(--c-enl)"></i></div></td></tr>';
+  });
+  $('#s01b-tb').innerHTML=filas;
+  const nombre=NOM.find(n=>n[0]===fs&&n[1]===dr)[2],r=res[nombre],mono=res['Monolítico'];
+  let m='<b>'+nombre+'</b>: '+r.k+' cruces de la frontera por lectura, '+tm(r.cr)+' solo en cruzar, de '+tm(r.t)+' en total ('+(ca?'bloque en caché':'con lectura del disco')+'). ';
+  if(nombre==='Monolítico')m+='Es el diseño con menos cruces: la lectura entra y sale una vez. ';
+  else m+='Frente al monolítico ('+mono.k+' cruces) cuesta <b>'+nf(r.t/mono.t*100-100,1)+' %</b> más. ';
+  if(ca&&r.ex>20&&nombre!=='Monolítico')m+='Con el dato en la caché casi no hay trabajo útil, así que el costo de cruzar domina: es donde un micronúcleo sufre. ';
+  else if(!ca&&r.ex<5)m+='Con un disco de por medio, los cruces se pierden en el ruido: por eso un micronúcleo puede ser razonable en servidores de disco. ';
+  if(c>=1000)m+='Un cruce de 1 µs o más sería muy lento: así eran los primeros micronúcleos y por eso L4 se dedicó a abaratar el mensaje.';
+  $('#s01b-out').innerHTML='<span>'+m+'</span>';
+}
+['#s01b-fs','#s01b-dr','#s01b-ca','#s01b-c'].forEach(id=>$(id).addEventListener('input',pinta));
+$('#s01b-ca').addEventListener('change',pinta);
+pinta();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="01-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const ETAPAS=[
+ {t:'Sin corriente: la RAM no guarda nada fiable',m:'apagado',q:'nada'},
+ {t:'Reinicio: el procesador salta a la ROM de reinicio, en el modo más privilegiado',m:'M',q:'ROM'},
+ {t:'Firmware: inicializa la RAM y la consola, deja la delegación de trampas y busca el cargador',m:'M',q:'firmware'},
+ {t:'Cargador: lee la imagen del núcleo del disco y la copia a los marcos 0 y 1',m:'S',q:'cargador'},
+ {t:'Núcleo: fija stvec, arma la tabla de llamadas y la lista de marcos libres',m:'S',q:'núcleo'},
+ {t:'El núcleo carga la consola en el marco 2 y baja a modo U con sret (la instrucción que baja de S a U)',m:'U',q:'consola'},
+ {t:'Consola: le pide al núcleo el indicador y una tecla (rutina provisional del núcleo)',m:'U',q:'consola'},
+ {t:'Escribes «lista»: la consola pide cargar el programa en el marco 3 y lo ejecuta; termina con a2 = 25',m:'U',q:'lista'}
+];
+const TXT=[
+ 'Todo apagado. Los 16 marcos de la RAM tienen basura (las rayas) y el procesador no ejecuta nada.',
+ 'Al recibir corriente, el procesador empieza en una dirección fija de fábrica, en modo M. La RAM sigue con basura: aún no se puede cargar nada en ella.',
+ 'El firmware pone la RAM en orden (ahora son ceros), configura la consola y deja a mano la delegación de trampas hacia el modo S. Su último acto es bajar a modo S con mret y saltar al cargador.',
+ 'El cargador es pequeño: solo sabe leer el disco. Copia el núcleo a los marcos 0 y 1 (8 KiB) y salta a él. Ya no se vuelve a la ROM.',
+ 'El núcleo toma el control en modo S. Configura stvec (adónde saltan las trampas), su tabla de llamadas al sistema y anota que los marcos 4 a 15 están libres.',
+ 'El núcleo copia la consola al marco 2 y ejecuta sret: el procesador pasa a modo U. Desde aquí, el núcleo solo vuelve a correr cuando hay una trampa.',
+ 'La consola le pide al núcleo que muestre «> » y que le dé una tecla. En modo U está prohibido tocar el teclado: es el núcleo quien lee sus registros, con una rutina provisional (el capítulo 2 la convierte en la llamada al sistema read). La consola es un programa común, sin privilegios: no hay nada especial en ella salvo ser la primera.',
+ 'La consola pide al núcleo que cargue el programa de la lista en el marco 3. El programa suma 3 + 7 + 1 + 9 + 5, deja 25 y termina; la consola lo muestra y vuelve a esperar.'
+];
+let paso=0;
+function fallo(){return $('#s01a-seg').checked&&$('#s01a-alt').checked;}
+function maxPaso(){return fallo()?3:7;}
+function celdas(p){
+  const c=[];
+  for(let i=0;i<16;i++)c.push({k:p<2?'basura':'',t:p<2?'?':'0'});
+  const alt=$('#s01a-alt').checked&&!$('#s01a-seg').checked;
+  if(p>=3&&!fallo()){c[0]={k:alt?'mal':'nucleo',t:'núcleo'};c[1]={k:alt?'mal':'nucleo',t:'núcleo'};}
+  if(p>=5&&!fallo())c[2]={k:'consola',t:'consola'};
+  if(p>=7&&!fallo())c[3]={k:'lista',t:'lista'};
+  return c;
+}
+function pinta(){
+  const mx=maxPaso();if(paso>mx)paso=mx;
+  const e=ETAPAS[paso],hal=fallo()&&paso>=3;
+  const chip=$('#s01a-modo');chip.textContent=e.m==='apagado'?'apagado':'modo '+e.m;chip.className='s01a-chip '+(e.m==='apagado'?'':e.m);
+  $('#s01a-quien').textContent=hal?'se detiene':e.q;
+  $('#s01a-mem').innerHTML=celdas(paso).map((c,i)=>'<div class="s01a-m '+c.k+'"><b>'+i+'</b>'+c.t+'</div>').join('');
+  let pant='';
+  if(hal)pant='Error: firma del núcleo inválida\nArranque detenido';
+  else if(paso>=6)pant=paso>=7?'> lista\n25\n> ':'> ';
+  $('#s01a-pant').textContent=pant;
+  $('#s01a-lista').innerHTML=ETAPAS.slice(1).map((s,i)=>{const n=i+1;let k=n===paso?'hoy':n>paso?'fut':'';if(hal&&n===3)k='fallo';if(hal&&n>3)k='fut';return '<li class="'+k+'">'+s.t+'</li>';}).join('');
+  $('#s01a-ant').disabled=paso===0;$('#s01a-sig').disabled=paso>=mx;
+  let m=TXT[paso]+' ';
+  const alt=$('#s01a-alt').checked;
+  if(hal)m='Con el arranque seguro, el cargador calcula la huella de la imagen del núcleo y no coincide con la firmada: <b>se detiene antes de ejecutar un solo byte alterado</b>. La RAM queda sin núcleo.';
+  else if(alt&&paso>=3)m+='<b>Ojo:</b> el núcleo está alterado y nadie lo verificó: corre en modo S, con control total de la máquina. Marca «Arranque seguro» y vuelve a empezar.';
+  else if(paso===7)m+=' Prueba ahora el arranque seguro con el núcleo alterado.';
+  $('#s01a-out').innerHTML='<span>'+m+'</span>';
+}
+$('#s01a-sig').addEventListener('click',()=>{if(paso<maxPaso()){paso++;pinta();}});
+$('#s01a-ant').addEventListener('click',()=>{if(paso>0){paso--;pinta();}});
+$('#s01a-cero').addEventListener('click',()=>{paso=0;pinta();});
+$('#s01a-seg').addEventListener('change',pinta);
+$('#s01a-alt').addEventListener('change',pinta);
+pinta();
+})();
+</script>
+</body>
+</html>
