@@ -1,0 +1,37 @@
+# Sistemas operativos
+
+> Qué hace el núcleo entre tus programas y el hardware: procesos e hilos, planificación, sincronización, interbloqueos, memoria virtual, sistemas de archivos, entrada y salida, virtualización y contenedores, con un sistema operativo de juguete que crece en la página.
+
+Curso visual e interactivo de Alexander A. Ramírez M., con licencia CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es). Sitio: https://aaramirez.github.io/sistemas-operativos/
+
+Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso entero en un solo archivo: https://aaramirez.github.io/sistemas-operativos/curso-completo.md
+
+## Tabla de contenido
+
+- [Tabla de contenido](https://aaramirez.github.io/sistemas-operativos/temario.md)
+
+## Parte 1 · El núcleo y sus fronteras
+
+- [01. Qué hace un sistema operativo](https://aaramirez.github.io/sistemas-operativos/01-que-hace-un-sistema-operativo.md)
+- [02. Llamadas al sistema](https://aaramirez.github.io/sistemas-operativos/02-llamadas-al-sistema.md)
+- [03. Procesos](https://aaramirez.github.io/sistemas-operativos/03-procesos.md)
+- [04. Hilos](https://aaramirez.github.io/sistemas-operativos/04-hilos.md)
+
+## Parte 2 · Compartir el procesador y coordinarse
+
+- [05. Planificación](https://aaramirez.github.io/sistemas-operativos/05-planificacion.md)
+- [06. Sincronización](https://aaramirez.github.io/sistemas-operativos/06-sincronizacion.md)
+- [07. Semáforos y monitores](https://aaramirez.github.io/sistemas-operativos/07-semaforos-y-monitores.md)
+- [08. Interbloqueos](https://aaramirez.github.io/sistemas-operativos/08-interbloqueos.md)
+
+## Parte 3 · Memoria, archivos y dispositivos
+
+- [09. Memoria virtual](https://aaramirez.github.io/sistemas-operativos/09-memoria-virtual.md)
+- [10. Paginación bajo demanda](https://aaramirez.github.io/sistemas-operativos/10-paginacion-bajo-demanda.md)
+- [11. Sistemas de archivos](https://aaramirez.github.io/sistemas-operativos/11-sistemas-de-archivos.md)
+- [12. Entrada y salida](https://aaramirez.github.io/sistemas-operativos/12-entrada-y-salida.md)
+
+## Parte 4 · Aislar y proteger
+
+- [13. Virtualización y contenedores](https://aaramirez.github.io/sistemas-operativos/13-virtualizacion-y-contenedores.md)
+- [14. Seguridad del sistema](https://aaramirez.github.io/sistemas-operativos/14-seguridad-del-sistema.md)
